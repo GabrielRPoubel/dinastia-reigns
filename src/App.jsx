@@ -9,6 +9,8 @@ import {
   getDynastyByIndex,
 } from './data/emperors.js';
 import {
+  DYNASTY_HEIRLOOMS,
+  getHeirWhisperForState,
   REIGN_VOWS,
   TIMED_PACTS,
 } from './data/gameplaySystems.js';
@@ -32,7 +34,9 @@ import {
   serializeReign,
 } from './engine/gameEngine.js';
 import {
+  DIPLOMACY_NATIONS,
   getAdvisorMood,
+  getDiplomacyStatus,
   getDynastyAct,
   getSeasonForTurn,
   updateDiplomacyLog,
@@ -180,6 +184,10 @@ export function App() {
         consecutiveShortReigns: Number.isFinite(loaded.consecutiveShortReigns)
           ? loaded.consecutiveShortReigns
           : 0,
+        heirloomsByDynasty:
+          loaded.heirloomsByDynasty && typeof loaded.heirloomsByDynasty === 'object'
+            ? loaded.heirloomsByDynasty
+            : {},
       },
       initialGameState,
     };
@@ -574,7 +582,19 @@ export function App() {
         hasCrisis: prevCrises.length > 0,
       });
 
-      const next = applyChoice(prev, direction);
+      const currentBefore = persistenceRef.current;
+      const dipLog = currentBefore.diplomacyLog || {};
+      let alliedCount = 0;
+      let hostileCount = 0;
+      for (const nation of DIPLOMACY_NATIONS) {
+        const status = getDiplomacyStatus(dipLog[nation.id]);
+        if (status.code === 'ally') alliedCount += 1;
+        if (status.code === 'hostile') hostileCount += 1;
+      }
+
+      const next = applyChoice(prev, direction, Math.random, {
+        diplomacySummary: { alliedCount, hostileCount },
+      });
       const current = persistenceRef.current;
       const prevSeenEvents = Array.isArray(current.seenEventIds)
         ? current.seenEventIds
@@ -657,6 +677,14 @@ export function App() {
         });
       }
 
+      const prevHeirloomsByDynasty = current.heirloomsByDynasty || {};
+      const nextHeirloomsByDynasty = {
+        ...prevHeirloomsByDynasty,
+        [dynastyIdForTrials]: Array.isArray(finalNext.heirlooms)
+          ? finalNext.heirlooms
+          : prevHeirloomsByDynasty[dynastyIdForTrials] || [],
+      };
+
       if (finalNext.status === 'dead' && prev.status === 'playing') {
         playDeathGong();
         setScreen('dead');
@@ -697,6 +725,9 @@ export function App() {
             : nextTrialsByDynasty,
           goldenAgeDynasties: nextGolden,
           consecutiveShortReigns: isFall ? 0 : finalNext.consecutiveShortReigns ?? 0,
+          heirloomsByDynasty: isFall
+            ? { ...nextHeirloomsByDynasty, [dynastyIdForTrials]: [] }
+            : nextHeirloomsByDynasty,
         };
         persistenceRef.current = updatedPersistence;
         savePersistence(updatedPersistence);
@@ -733,6 +764,7 @@ export function App() {
         completedTrialsByDynasty: nextTrialsByDynasty,
         goldenAgeDynasties: nextGolden,
         consecutiveShortReigns: finalNext.consecutiveShortReigns ?? 0,
+        heirloomsByDynasty: nextHeirloomsByDynasty,
       };
       persistenceRef.current = updatedPersistence;
       savePersistence(updatedPersistence);
@@ -768,6 +800,7 @@ export function App() {
 
       const latest = persistenceRef.current;
       const completedTrials = latest.completedTrialsByDynasty?.[targetDynasty.id] || [];
+      const heirlooms = latest.heirloomsByDynasty?.[targetDynasty.id] || [];
       const nextReign = createNewReign(latest.lineage, {
         dynastyIndex: latest.dynastyIndex,
         dynastyYear: latest.dynastyYear,
@@ -776,6 +809,7 @@ export function App() {
         heirArchetypeId: successorOptions?.heirArchetypeId || null,
         vowId: successorOptions?.vowId || null,
         completedTrials,
+        heirlooms,
         consecutiveShortReigns: latest.consecutiveShortReigns ?? 0,
       });
       const nextMissionIds = refillActiveMissions(
@@ -847,6 +881,10 @@ export function App() {
       activeMissionIds: nextMissionIds,
       completedTrialsByDynasty: {
         ...(latest.completedTrialsByDynasty || {}),
+        [targetDynasty.id]: [],
+      },
+      heirloomsByDynasty: {
+        ...(latest.heirloomsByDynasty || {}),
         [targetDynasty.id]: [],
       },
       consecutiveShortReigns: 0,
@@ -1365,6 +1403,7 @@ export function App() {
                   isFogged={isCardFogged(gameState)}
                   showExactEffects={(gameState.activeRelicBuffs?.starMapTurns ?? 0) > 0}
                   activeConspiracy={gameState.activeConspiracy}
+                  heirWhisper={getHeirWhisperForState(gameState)}
                   onChoose={handleChoose}
                   onPreviewChange={handlePreviewChange}
                   onHoverSound={playPaperHover}
@@ -1428,6 +1467,23 @@ export function App() {
                       : REIGN_VOWS[gameState.reignVow.id].progressText(gameState)}
                   </span>
                 </div>
+              </div>
+            )}
+
+            {screen === 'playing' && Array.isArray(gameState.heirlooms) && gameState.heirlooms.length > 0 && (
+              <div className="marginalia-list right-flank-heirlooms" aria-label="Tesouro da Linhagem">
+                <span className="marginalia-kicker">Tesouro da Linhagem</span>
+                {gameState.heirlooms.map((hid) => {
+                  const item = DYNASTY_HEIRLOOMS[hid];
+                  if (!item) return null;
+                  return (
+                    <div key={hid} className="marginalia-entry marginalia-entry--heirloom" title={item.description}>
+                      <span className="marginalia-stamp">
+                        {item.hanzi} {item.title}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1714,6 +1770,7 @@ export function App() {
         seenEventIds={persistence.seenEventIds}
         diplomacyLog={persistence.diplomacyLog}
         goldenAgeDynasties={persistence.goldenAgeDynasties}
+        heirloomsByDynasty={persistence.heirloomsByDynasty}
       />
 
       <CourtModal

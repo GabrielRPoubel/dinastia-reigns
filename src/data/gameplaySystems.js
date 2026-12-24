@@ -233,7 +233,268 @@ export const TIMED_PACTS = {
     perTurnEffects: { tesouro: -1, exercito: -1 },
     isScar: false,
   },
+  veneno_cinabrio: {
+    id: 'veneno_cinabrio',
+    hanzi: '丹',
+    label: 'Fervor de Cinábrio',
+    shortHint: '−3 Céu / turno',
+    duration: 4,
+    perTurnEffects: { ceu: -3 },
+    isScar: false,
+  },
 };
+
+export const TEMPTATION_CARDS = [
+  {
+    id: 'tempt_banqueiros',
+    triggerPillar: 'tesouro',
+    triggerMax: 28,
+    characterId: 'mercador',
+    eventTitle: 'Pacto de Tentação · Casas de Prata',
+    prompt:
+      'Os banqueiros de Shanxi oferecem baús de prata imediata para salvar a corte — mas cobrarão juros a cada estação.',
+    isTemptationCard: true,
+    left: {
+      label: 'Recusar a dívida e apertar o cinto',
+      effects: { ceu: 4, tesouro: -3 },
+    },
+    right: {
+      label: 'Assinar empréstimo (+22 Tesouro)',
+      effects: { tesouro: 22 },
+      addTimedPact: 'emprestimo_prata',
+    },
+  },
+  {
+    id: 'tempt_mercenarios',
+    triggerPillar: 'exercito',
+    triggerMax: 28,
+    characterId: 'emissario',
+    eventTitle: 'Pacto de Tentação · Cavalos das Estepes',
+    prompt:
+      'Um chefe nômade oferece cavaleiros ferozes para defender a fronteira agora — exigindo tributo contínuo da corte.',
+    isTemptationCard: true,
+    left: {
+      label: 'Dispensar os mercenários',
+      effects: { povo: 4, exercito: -4 },
+    },
+    right: {
+      label: 'Contratar a horda (+22 Exército)',
+      effects: { exercito: 22 },
+      addTimedPact: 'tributo_estepes',
+    },
+  },
+  {
+    id: 'tempt_alquimia',
+    triggerPillar: 'ceu',
+    triggerMax: 28,
+    characterId: 'astrologo',
+    eventTitle: 'Pacto de Tentação · Elixir de Cinábrio',
+    prompt:
+      'Um alquimista apresenta um elixir escarlate que exalta sua aura perante o povo e os monges — mas consome seu espírito aos poucos.',
+    isTemptationCard: true,
+    left: {
+      label: 'Descartar o frasco',
+      effects: { ceu: 3, povo: -2 },
+    },
+    right: {
+      label: 'Beber o elixir (+18 Céu, +10 Povo)',
+      effects: { ceu: 18, povo: 10 },
+      addTimedPact: 'veneno_cinabrio',
+    },
+  },
+];
+
+export const TEMPTATION_CARD_BY_ID = Object.fromEntries(TEMPTATION_CARDS.map((c) => [c.id, c]));
+
+export function pickTemptationCard(state, rng = Math.random) {
+  if (!state || !state.stats) return null;
+  const seen = new Set(Array.isArray(state.seenCardIds) ? state.seenCardIds : []);
+  const activePactIds = new Set((state.timedPacts || []).map((p) => p.id));
+  const candidates = TEMPTATION_CARDS.filter((card) => {
+    if (seen.has(card.id)) return false;
+    if (card.right?.addTimedPact && activePactIds.has(card.right.addTimedPact)) return false;
+    const val = state.stats[card.triggerPillar] ?? 50;
+    return val <= card.triggerMax;
+  });
+  if (candidates.length === 0) return null;
+  const idx = Math.max(0, Math.min(candidates.length - 1, Math.floor(rng() * candidates.length)));
+  return candidates[idx];
+}
+
+export const TACTICAL_ENCOUNTERS = [
+  {
+    id: 'war_council',
+    hanzi: '戰',
+    title: 'Conselho de Guerra',
+    rewardRelic: 'espada_imperial',
+    victoryBonus: { exercito: 12, ceu: 6 },
+    defeatPenalty: { exercito: -10, tesouro: -6 },
+    victoryNote: 'Vitória tática no Conselho de Guerra!',
+    defeatNote: 'A estratégia falhou diante das tropas.',
+    stages: [
+      {
+        id: 'enc_war_council_1',
+        characterId: 'general',
+        eventTitle: 'Confronto · Conselho de Guerra',
+        prompt: 'Batedores relatam poeira pesada no vale norte: carroças lentas à frente e cavaleiros ocultos nos flancos.',
+        left: {
+          label: 'Atacar o centro em linha aberta',
+          effects: { exercito: -3 },
+          correct: false,
+        },
+        right: {
+          label: 'Fechar os flancos com arqueiros',
+          effects: { exercito: 2 },
+          correct: true,
+        },
+      },
+      {
+        id: 'enc_war_council_2',
+        characterId: 'general',
+        eventTitle: 'Confronto · Conselho de Guerra',
+        prompt: 'O vento sopra forte para o acampamento inimigo ao cair da noite. Qual é o golpe decisivo?',
+        left: {
+          label: 'Disparar flechas incendiárias a favor do vento',
+          effects: { tesouro: -4 },
+          correct: true,
+        },
+        right: {
+          label: 'Esperar o amanhecer na planície',
+          effects: { exercito: -4 },
+          correct: false,
+        },
+      },
+    ],
+  },
+  {
+    id: 'imperial_trial',
+    hanzi: '審',
+    title: 'Julgamento Imperial',
+    rewardRelic: 'mapa_estrelas',
+    clearsConspiracy: true,
+    victoryBonus: { ceu: 10, povo: 6 },
+    defeatPenalty: { ceu: -10 },
+    victoryNote: 'A verdade prevaleceu no Julgamento Imperial!',
+    defeatNote: 'O veredito errado abalou o trono.',
+    stages: [
+      {
+        id: 'enc_imperial_trial_1',
+        characterId: 'eunuco',
+        eventTitle: 'Confronto · Julgamento Imperial',
+        prompt: 'Lorde Wei acusa o Chanceler Li de forjar um édito fiscal. A tinta do documento ainda está fresca e sem o lacre de jade.',
+        left: {
+          label: 'Exigir o livro de selos da ala dos eunucos',
+          effects: { ceu: 2 },
+          correct: true,
+        },
+        right: {
+          label: 'Prender o Chanceler sem perícia',
+          effects: { ceu: -3 },
+          correct: false,
+        },
+      },
+      {
+        id: 'enc_imperial_trial_2',
+        characterId: 'chanceler',
+        eventTitle: 'Confronto · Julgamento Imperial',
+        prompt: 'As testemunhas se contradizem sobre a chave do arquivo. Apenas um escriba mudo viu quem entrou na madrugada.',
+        left: {
+          label: 'Arquivar o caso para evitar escândalo',
+          effects: { ceu: -4 },
+          correct: false,
+        },
+        right: {
+          label: 'Ouvir o depoimento escrito do escriba',
+          effects: { povo: 3 },
+          correct: true,
+        },
+      },
+    ],
+  },
+];
+
+export const TACTICAL_ENCOUNTER_BY_ID = Object.fromEntries(
+  TACTICAL_ENCOUNTERS.map((e) => [e.id, e])
+);
+
+export function getEncounterStageCard(encounterId, stageIndex = 0) {
+  const enc = TACTICAL_ENCOUNTER_BY_ID[encounterId];
+  if (!enc) return null;
+  const stage = enc.stages[stageIndex];
+  if (!stage) return null;
+  return {
+    ...stage,
+    isFollowUpOnly: true,
+    isEncounterCard: true,
+    encounterId: enc.id,
+    encounterTitle: enc.title,
+    encounterHanzi: enc.hanzi,
+    stageIndex,
+    totalStages: enc.stages.length,
+  };
+}
+
+export const DYNASTY_HEIRLOOMS = {
+  estandarte_fundador: {
+    id: 'estandarte_fundador',
+    hanzi: '旗',
+    title: 'Estandarte do Fundador',
+    description: 'Símbolo das primeiras campanhas da dinastia.',
+  },
+  grande_canal: {
+    id: 'grande_canal',
+    hanzi: '渠',
+    title: 'Selo do Grande Canal',
+    description: 'Comprova a soberania sobre águas e colheitas.',
+  },
+  cronica_jade: {
+    id: 'cronica_jade',
+    hanzi: '玉',
+    title: 'Crônica de Jade',
+    description: 'Tábuas gravadas com as reformas da casa imperial.',
+  },
+  bussola_celeste: {
+    id: 'bussola_celeste',
+    hanzi: '羅',
+    title: 'Bússola Celeste',
+    description: 'Presente selado pelas grandes rotas e alianças.',
+  },
+};
+
+export const HEIR_WHISPERS = {
+  fronteira: [
+    'A corte sussurra que Vossa Majestade ouve o passo das patrulhas até dentro do salão.',
+    'Seu olhar se volta sempre às muralhas do norte antes de abrir qualquer édito.',
+  ],
+  seda: [
+    'Os mercadores comentam que Vossa Majestade conhece o preço da seda melhor que os ministros.',
+    'O tilintar dos ábacos soa mais familiar ao trono do que o ruído das lanças.',
+  ],
+  anais: [
+    'Os censores notam que Vossa Majestade pesa cada decreto como um verso dos clássicos antigos.',
+    'As mãos do soberano carregam o hábito paciente da tinta e do papel.',
+  ],
+  templo: [
+    'Os monges sentem que o silêncio do altar acompanha cada audiência deste reinado.',
+    'Dizem que o imperador escuta os sinos da madrugada antes mesmo dos conselheiros.',
+  ],
+  ferro: [
+    'A guarda murmura que o semblante do trono nunca hesita diante de uma ordem dura.',
+    'Os ministros falam baixo na presença de uma vontade moldada como aço temperado.',
+  ],
+  povo: [
+    'As aldeias falam de um soberano que recorda o cheiro da terra após a primeira chuva.',
+    'Dizem que o trono ouve o clamor das ruas acima do sussurro dos pavilhões.',
+  ],
+};
+
+export function getHeirWhisperForState(state) {
+  if (!state || !state.heirArchetypeId) return null;
+  if (state.turn !== 2 && state.turn !== 8) return null;
+  const list = HEIR_WHISPERS[state.heirArchetypeId];
+  if (!list || list.length === 0) return null;
+  return state.turn === 2 ? list[0] : list[Math.min(1, list.length - 1)];
+}
 
 export const ERA_TRIALS = [
   {

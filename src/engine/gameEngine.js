@@ -22,15 +22,20 @@ import {
   CONSPIRACY_TURNS,
   COURT_AUDIENCE_ACTIONS,
   COURT_AUDIENCE_COOLDOWN,
+  DYNASTY_HEIRLOOMS,
   ERA_TRIAL_BY_ID,
   ERA_TRIALS,
   getAdvisorFavorEffects,
+  getEncounterStageCard,
   getTrialStageCard,
   HEIR_ARCHETYPES,
   MAX_RELICS,
   pickRandomRelic,
+  pickTemptationCard,
   REIGN_VOWS,
   RELICS,
+  TACTICAL_ENCOUNTER_BY_ID,
+  TEMPTATION_CARD_BY_ID,
   TIMED_PACTS,
 } from '../data/gameplaySystems.js';
 import {
@@ -64,13 +69,43 @@ function lookupCardById(cardId) {
   if (cardId === DYNASTY_TRANSITION_CARD.id) {
     return DYNASTY_TRANSITION_CARD;
   }
+  if (TEMPTATION_CARD_BY_ID[cardId]) {
+    return TEMPTATION_CARD_BY_ID[cardId];
+  }
   const trialMatch = /^(trial_[a-z]+)_(\d+)$/.exec(cardId);
   if (trialMatch) {
     const idx = Number(trialMatch[2]) - 1;
     const trialCard = getTrialStageCard(trialMatch[1], idx);
     if (trialCard) return trialCard;
   }
+  const encMatch = /^enc_([a-z_]+)_(\d+)$/.exec(cardId);
+  if (encMatch) {
+    const idx = Number(encMatch[2]) - 1;
+    const encCard = getEncounterStageCard(encMatch[1], idx);
+    if (encCard) return encCard;
+  }
   return getLoadedCardById(cardId);
+}
+
+function normalizeHeirlooms(raw) {
+  if (!Array.isArray(raw)) return [];
+  return uniqueStrings(raw.filter((id) => typeof id === 'string' && Boolean(DYNASTY_HEIRLOOMS[id])));
+}
+
+function addHeirloomIfMissing(list, id) {
+  if (!id || !DYNASTY_HEIRLOOMS[id]) return normalizeHeirlooms(list);
+  const current = normalizeHeirlooms(list);
+  return current.includes(id) ? current : [...current, id];
+}
+
+function normalizeActiveEncounter(raw) {
+  if (!raw || typeof raw !== 'object' || !TACTICAL_ENCOUNTER_BY_ID[raw.encounterId]) return null;
+  const enc = TACTICAL_ENCOUNTER_BY_ID[raw.encounterId];
+  const stageIndex = Number.isFinite(raw.stageIndex)
+    ? Math.max(0, Math.min(enc.stages.length - 1, Math.floor(raw.stageIndex)))
+    : 0;
+  const score = Number.isFinite(raw.score) ? Math.max(0, Math.floor(raw.score)) : 0;
+  return { encounterId: enc.id, stageIndex, score };
 }
 
 const DEFAULT_RELIC_BUFFS = {
@@ -434,7 +469,18 @@ export function drawNextCard(state, rng = Math.random) {
     };
   }
 
-  // 2. Filter eligible cards from general deck scoped to the active dynasty
+  // 2. Temptation card chance when a pillar runs dangerously low
+  if (!state.activeTrial && !state.activeEncounter && state.turn >= 2 && rng() < 0.35) {
+    const temptation = pickTemptationCard(state, rng);
+    if (temptation) {
+      return {
+        card: temptation,
+        queuedCards: updatedQueue,
+      };
+    }
+  }
+
+  // 3. Filter eligible cards from general deck scoped to the active dynasty
   const dynastyCards = getLoadedCardsForDynasty(activeDynastyId);
   if (dynastyCards.length === 0) {
     return {
@@ -581,6 +627,10 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
     audienceCooldown: 0,
     timedPacts: [],
     consecutiveShortReigns: initialShortReigns,
+    heirlooms: normalizeHeirlooms(safeOptions.heirlooms),
+    activeEncounter: null,
+    usedEncounters: [],
+    alliedAidUsed: false,
     lastTrialResult: null,
     lastSystemNote: null,
   };
@@ -604,7 +654,7 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
   };
 }
 
-export function applyChoice(state, direction, rng = Math.random) {
+export function applyChoice(state, direction, rng = Math.random, extraContext = {}) {
   if (state.status !== 'playing' || !state.currentCard) {
     return state;
   }
@@ -759,14 +809,34 @@ export function applyChoice(state, direction, rng = Math.random) {
     }
   }
 
+  const diplomacySummary = extraContext?.diplomacySummary || state.diplomacySummary || { alliedCount: 0, hostileCount: 0 };
+  const alliedCount = Number.isFinite(diplomacySummary.alliedCount) ? diplomacySummary.alliedCount : 0;
+  const hostileCount = Number.isFinite(diplomacySummary.hostileCount) ? diplomacySummary.hostileCount : 0;
+
   let nextAudienceCooldown = Math.max(0, (state.audienceCooldown ?? 0) - 1);
   let nextRelics = normalizeRelics(state.relics);
+  let nextHeirlooms = normalizeHeirlooms(state.heirlooms);
   let nextCompletedTrials = Array.isArray(state.completedTrials)
     ? uniqueStrings(state.completedTrials.filter((id) => Boolean(ERA_TRIAL_BY_ID[id])))
     : [];
   let nextActiveTrial = normalizeActiveTrial(state.activeTrial);
+  let nextActiveEncounter = normalizeActiveEncounter(state.activeEncounter);
+  let nextUsedEncounters = Array.isArray(state.usedEncounters)
+    ? uniqueStrings(state.usedEncounters.filter((id) => Boolean(TACTICAL_ENCOUNTER_BY_ID[id])))
+    : [];
+  let nextAlliedAidUsed = Boolean(state.alliedAidUsed);
   let nextTrialResult = null;
   let nextSystemNote = null;
+
+  // Apply voluntary timed pact attached to temptation choices
+  if (choice.addTimedPact && TIMED_PACTS[choice.addTimedPact]) {
+    const def = TIMED_PACTS[choice.addTimedPact];
+    nextTimedPacts = [
+      ...nextTimedPacts.filter((p) => p.id !== choice.addTimedPact),
+      { id: choice.addTimedPact, turnsLeft: def.duration },
+    ];
+    nextSystemNote = `Pacto selado: ${def.label} (${def.duration}t).`;
+  }
 
   // Resolve Trial of Era stage choice if active card belongs to a trial
   let forcedNextCard = null;
@@ -824,6 +894,46 @@ export function applyChoice(state, direction, rng = Math.random) {
     }
   }
 
+  // Resolve 2-stage Tactical Encounter choice
+  let clearedConspiracyByEncounter = false;
+  if (state.currentCard.isEncounterCard && nextActiveEncounter && state.currentCard.encounterId === nextActiveEncounter.encounterId) {
+    const encDef = TACTICAL_ENCOUNTER_BY_ID[nextActiveEncounter.encounterId];
+    const nextScore = nextActiveEncounter.score + (choice.correct ? 1 : 0);
+    if (encDef && nextActiveEncounter.stageIndex + 1 < encDef.stages.length) {
+      nextActiveEncounter = {
+        encounterId: encDef.id,
+        stageIndex: nextActiveEncounter.stageIndex + 1,
+        score: nextScore,
+      };
+      forcedNextCard = getEncounterStageCard(encDef.id, nextActiveEncounter.stageIndex);
+    } else if (encDef) {
+      const won = nextScore >= 1;
+      nextUsedEncounters = uniqueStrings([...nextUsedEncounters, encDef.id]);
+      if (won) {
+        for (const [p, d] of Object.entries(encDef.victoryBonus || {})) {
+          if (PILLAR_LIST.includes(p)) {
+            nextStats[p] = clampStat(nextStats[p] + d);
+            lastDelta[p] = (lastDelta[p] ?? 0) + d;
+          }
+        }
+        nextRelics = addRelicIfSpace(nextRelics, encDef.rewardRelic);
+        if (encDef.clearsConspiracy) {
+          clearedConspiracyByEncounter = true;
+        }
+        nextSystemNote = encDef.victoryNote;
+      } else {
+        for (const [p, d] of Object.entries(encDef.defeatPenalty || {})) {
+          if (PILLAR_LIST.includes(p)) {
+            nextStats[p] = clampStat(nextStats[p] + d);
+            lastDelta[p] = (lastDelta[p] ?? 0) + d;
+          }
+        }
+        nextSystemNote = encDef.defeatNote;
+      }
+      nextActiveEncounter = null;
+    }
+  }
+
   let nextFlags = [...state.flags];
   if (Array.isArray(choice.addFlags) && choice.addFlags.length > 0) {
     nextFlags = uniqueStrings([...nextFlags, ...choice.addFlags]);
@@ -875,6 +985,9 @@ export function applyChoice(state, direction, rng = Math.random) {
 
   // Update court conspiracy state (triggers at loyalty <= -3, clears when raised > -3)
   let nextConspiracy = normalizeConspiracy(state.activeConspiracy);
+  if (clearedConspiracyByEncounter) {
+    nextConspiracy = null;
+  }
   if (nextConspiracy) {
     if ((nextCourtLoyalty[nextConspiracy.advisorId] ?? 0) > -3) {
       nextConspiracy = null;
@@ -888,6 +1001,22 @@ export function applyChoice(state, direction, rng = Math.random) {
       nextConspiracy = { advisorId: hostileAdvisor[0], turnsLeft: CONSPIRACY_TURNS };
       nextSystemNote = nextSystemNote || 'Sussurros de conspiração rondam o palácio!';
     }
+  }
+
+  // Living Diplomacy: allied emergency aid when a pillar is critical (1×/reign), hostile spies stir court
+  if (alliedCount >= 1 && !nextAlliedAidUsed) {
+    const criticalLow = PILLAR_LIST.find((p) => nextStats[p] > 0 && nextStats[p] <= 20);
+    if (criticalLow) {
+      nextStats[criticalLow] = clampStat(nextStats[criticalLow] + 10);
+      lastDelta[criticalLow] = (lastDelta[criticalLow] ?? 0) + 10;
+      nextAlliedAidUsed = true;
+      nextSystemNote = nextSystemNote || 'Um reino aliado enviou auxílio emergencial (+10).';
+    }
+  }
+  if (hostileCount >= 2 && !nextConspiracy && !clearedConspiracyByEncounter && rng() < 0.12) {
+    const targetKey = 'eunuco';
+    nextCourtLoyalty[targetKey] = Math.max(-3, (nextCourtLoyalty[targetKey] ?? 0) - 1);
+    nextSystemNote = nextSystemNote || 'Espiões estrangeiros semearam intriga na corte.';
   }
 
   // Evaluate Reign Vow progress & completion
@@ -961,6 +1090,23 @@ export function applyChoice(state, direction, rng = Math.random) {
       highlights: nextHighlights,
       flags: nextFlags,
     });
+    // Award dynasty heirlooms on major accomplishments
+    if (nextTrialResult?.won) {
+      if (nextTrialResult.trialId === 'trial_cerco') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'estandarte_fundador');
+      if (nextTrialResult.trialId === 'trial_seca') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'grande_canal');
+      if (nextTrialResult.trialId === 'trial_palacio') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'cronica_jade');
+      if (nextTrialResult.trialId === 'trial_armada') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'bussola_celeste');
+    }
+
+    let lostHeirloomTitle = null;
+    if (resolvedDeathCause.isDynastyFall) {
+      nextHeirlooms = [];
+    } else if (resolvedDeathCause.deathType === 'deposicao' && nextHeirlooms.length > 0) {
+      const removedId = nextHeirlooms[nextHeirlooms.length - 1];
+      lostHeirloomTitle = DYNASTY_HEIRLOOMS[removedId]?.title || null;
+      nextHeirlooms = nextHeirlooms.slice(0, -1);
+    }
+
     return {
       ...state,
       stats: nextStats,
@@ -976,7 +1122,7 @@ export function applyChoice(state, direction, rng = Math.random) {
       dynastyChanged: false,
       currentCard: null,
       status: 'dead',
-      deathCause: { ...resolvedDeathCause, epithet, chronicleSummary },
+      deathCause: { ...resolvedDeathCause, epithet, chronicleSummary, lostHeirloomTitle },
       lastDelta,
       hadCriticalCrisis,
       interregnumYears,
@@ -995,6 +1141,10 @@ export function applyChoice(state, direction, rng = Math.random) {
       timedPacts: nextTimedPacts,
       reignVow: nextReignVow,
       consecutiveShortReigns: resolvedDeathCause.isDynastyFall ? 0 : nextShortReigns,
+      heirlooms: nextHeirlooms,
+      activeEncounter: null,
+      usedEncounters: nextUsedEncounters,
+      alliedAidUsed: nextAlliedAidUsed,
       lastTrialResult: nextTrialResult,
       lastSystemNote: nextSystemNote,
     };
@@ -1070,8 +1220,20 @@ export function applyChoice(state, direction, rng = Math.random) {
 
   const nextDynastyYear = currentDynastyYear + yearsDelta;
 
+  // Award Dynasty Heirlooms for lasting milestones
+  if (nextTrialResult?.won) {
+    if (nextTrialResult.trialId === 'trial_cerco') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'estandarte_fundador');
+    if (nextTrialResult.trialId === 'trial_seca') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'grande_canal');
+    if (nextTrialResult.trialId === 'trial_palacio') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'cronica_jade');
+    if (nextTrialResult.trialId === 'trial_armada') nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'bussola_celeste');
+  }
+  if (nextDynastyYear >= 100) nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'estandarte_fundador');
+  if (nextDynastyYear >= 200) nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'grande_canal');
+  if (nextReignVow?.completed) nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'cronica_jade');
+  if (alliedCount >= 3) nextHeirlooms = addHeirloomIfMissing(nextHeirlooms, 'bussola_celeste');
+
   // Trigger a new Era Trial when crossing its historical year threshold (after turn 3)
-  if (!forcedNextCard && !nextActiveTrial && !nextTrialResult && nextTurn >= 4) {
+  if (!forcedNextCard && !nextActiveTrial && !nextActiveEncounter && !nextTrialResult && nextTurn >= 4) {
     const nextTrialDef = ERA_TRIALS.find(
       (t) => nextDynastyYear >= t.triggerYear && !nextCompletedTrials.includes(t.id)
     );
@@ -1079,6 +1241,22 @@ export function applyChoice(state, direction, rng = Math.random) {
       nextActiveTrial = { trialId: nextTrialDef.id, stageIndex: 0, progress: 25 };
       forcedNextCard = getTrialStageCard(nextTrialDef.id, 0);
       nextSystemNote = nextSystemNote || `Provação de Era: ${nextTrialDef.title}`;
+    }
+  }
+
+  // Trigger a 2-stage Tactical Encounter organically during danger or intrigue
+  if (!forcedNextCard && !nextActiveTrial && !nextActiveEncounter && nextTurn >= 5 && rng() < 0.28) {
+    const wantsWar =
+      !nextUsedEncounters.includes('war_council') &&
+      (nextStats.exercito <= 28 || nextFlags.includes('guerra_norte'));
+    const wantsTrial =
+      !nextUsedEncounters.includes('imperial_trial') &&
+      (Boolean(nextConspiracy) || Object.values(nextCourtLoyalty).some((v) => v <= -2));
+    const pickEnc = wantsTrial ? 'imperial_trial' : wantsWar ? 'war_council' : null;
+    if (pickEnc) {
+      nextActiveEncounter = { encounterId: pickEnc, stageIndex: 0, score: 0 };
+      forcedNextCard = getEncounterStageCard(pickEnc, 0);
+      nextSystemNote = nextSystemNote || TACTICAL_ENCOUNTER_BY_ID[pickEnc].title;
     }
   }
 
@@ -1113,6 +1291,10 @@ export function applyChoice(state, direction, rng = Math.random) {
     audienceCooldown: nextAudienceCooldown,
     timedPacts: nextTimedPacts,
     reignVow: nextReignVow,
+    heirlooms: nextHeirlooms,
+    activeEncounter: nextActiveEncounter,
+    usedEncounters: nextUsedEncounters,
+    alliedAidUsed: nextAlliedAidUsed,
     lastTrialResult: nextTrialResult,
     lastSystemNote: nextSystemNote,
   };
@@ -1454,6 +1636,12 @@ export function serializeReign(gameState) {
     consecutiveShortReigns: Number.isFinite(gameState.consecutiveShortReigns)
       ? Math.max(0, Math.floor(gameState.consecutiveShortReigns))
       : 0,
+    heirlooms: normalizeHeirlooms(gameState.heirlooms),
+    activeEncounter: normalizeActiveEncounter(gameState.activeEncounter),
+    usedEncounters: Array.isArray(gameState.usedEncounters)
+      ? uniqueStrings(gameState.usedEncounters.filter((id) => Boolean(TACTICAL_ENCOUNTER_BY_ID[id])))
+      : [],
+    alliedAidUsed: Boolean(gameState.alliedAidUsed),
   };
 }
 
@@ -1561,6 +1749,12 @@ export function rehydrateReign(snapshot) {
     consecutiveShortReigns: Number.isFinite(snapshot.consecutiveShortReigns)
       ? Math.max(0, Math.floor(snapshot.consecutiveShortReigns))
       : 0,
+    heirlooms: normalizeHeirlooms(snapshot.heirlooms),
+    activeEncounter: normalizeActiveEncounter(snapshot.activeEncounter),
+    usedEncounters: Array.isArray(snapshot.usedEncounters)
+      ? uniqueStrings(snapshot.usedEncounters.filter((id) => Boolean(TACTICAL_ENCOUNTER_BY_ID[id])))
+      : [],
+    alliedAidUsed: Boolean(snapshot.alliedAidUsed),
     lastTrialResult: null,
     lastSystemNote: null,
   };
@@ -1607,6 +1801,7 @@ export function loadPersistence() {
     completedTrialsByDynasty: {},
     goldenAgeDynasties: [],
     consecutiveShortReigns: 0,
+    heirloomsByDynasty: {},
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
@@ -1646,6 +1841,10 @@ export function loadPersistence() {
       consecutiveShortReigns: Number.isFinite(parsed.consecutiveShortReigns)
         ? Math.max(0, Math.floor(parsed.consecutiveShortReigns))
         : 0,
+      heirloomsByDynasty:
+        parsed.heirloomsByDynasty && typeof parsed.heirloomsByDynasty === 'object'
+          ? parsed.heirloomsByDynasty
+          : {},
     };
   } catch {
     return defaults;
@@ -1681,6 +1880,10 @@ export function savePersistence(data = {}) {
       consecutiveShortReigns: Number.isFinite(data.consecutiveShortReigns)
         ? Math.max(0, Math.floor(data.consecutiveShortReigns))
         : 0,
+      heirloomsByDynasty:
+        data.heirloomsByDynasty && typeof data.heirloomsByDynasty === 'object'
+          ? data.heirloomsByDynasty
+          : {},
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {

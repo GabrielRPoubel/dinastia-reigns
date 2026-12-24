@@ -82,6 +82,12 @@ export function DeathScreen({
           <p className="edict-chronicle-quote">{deathCause.chronicleSummary}</p>
         )}
 
+        {deathCause.lostHeirloomTitle && (
+          <p className="edict-lost-heirloom" role="status">
+            <strong>Herança saqueada:</strong> {deathCause.lostHeirloomTitle} foi perdido na queda do trono.
+          </p>
+        )}
+
         <div className="edict-ledger">
           <div className="edict-ledger-item">
             <span className="edict-ledger-label">Soberano</span>

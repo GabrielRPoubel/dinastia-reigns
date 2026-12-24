@@ -38,6 +38,7 @@ export function SwipeCard({
   isFogged = false,
   showExactEffects = false,
   activeConspiracy = null,
+  heirWhisper = null,
   onChoose,
   onPreviewChange,
   onHoverSound,
@@ -449,6 +450,22 @@ export function SwipeCard({
         </div>
       )}
 
+      {card.isEncounterCard && (
+        <div className="trial-progress-banner trial-progress-banner--encounter" role="status" aria-live="polite">
+          <div className="trial-progress-head">
+            <span className="trial-progress-title">
+              <span className="trial-progress-hanzi" aria-hidden="true">
+                {card.encounterHanzi || '戰'}
+              </span>
+              {card.encounterTitle || 'Confronto Tático'}
+            </span>
+            <span className="trial-progress-stage">
+              Etapa {(card.stageIndex ?? 0) + 1}/{card.totalStages ?? 2}
+            </span>
+          </div>
+        </div>
+      )}
+
       {(isFogged || activeConspiracy) && (
         <div className="intrigue-status-strip" role="status">
           {activeConspiracy && (
@@ -490,6 +507,11 @@ export function SwipeCard({
                 」
               </span>
             </div>
+            {heirWhisper && (
+              <p className="heir-whisper-line" aria-label="Sussurro da corte">
+                {heirWhisper}
+              </p>
+            )}
           </div>
           <div className="petition-roller petition-roller--right" aria-hidden="true" />
         </div>

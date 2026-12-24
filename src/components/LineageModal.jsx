@@ -6,6 +6,7 @@ import {
   PILLARS,
 } from '../data/emperors.js';
 import { getDynastyEventCount } from '../data/decks/index.js';
+import { DYNASTY_HEIRLOOMS } from '../data/gameplaySystems.js';
 import { DIPLOMACY_NATIONS, getDiplomacyStatus } from '../engine/storyDirector.js';
 import { PillarIcon } from './Icons.jsx';
 
@@ -43,6 +44,7 @@ export function LineageModal({
   seenEventIds = [],
   diplomacyLog = {},
   goldenAgeDynasties = [],
+  heirloomsByDynasty = {},
 }) {
   const galleryRef = useRef(null);
 
@@ -405,6 +407,37 @@ export function LineageModal({
               })}
             </div>
           </section>
+
+          {(() => {
+            const heldIds = Array.isArray(heirloomsByDynasty?.[activeDynasty.id])
+              ? heirloomsByDynasty[activeDynasty.id]
+              : [];
+            if (heldIds.length === 0) return null;
+            return (
+              <section className="heirlooms-section" aria-label="Tesouro da Linhagem">
+                <div className="handscroll-section-head">
+                  <span className="handscroll-section-kicker">
+                    Tesouro da Linhagem · {activeDynasty.name}
+                  </span>
+                </div>
+                <div className="heirlooms-grid">
+                  {heldIds.map((hid) => {
+                    const item = DYNASTY_HEIRLOOMS[hid];
+                    if (!item) return null;
+                    return (
+                      <article key={hid} className="heirloom-card">
+                        <span className="heirloom-chop" aria-hidden="true">{item.hanzi}</span>
+                        <div className="heirloom-meta">
+                          <strong>{item.title}</strong>
+                          <span>{item.description}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
         </div>
 
         <div

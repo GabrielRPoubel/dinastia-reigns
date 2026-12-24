@@ -428,3 +428,81 @@ test('Era Trial triggers, progresses across 4 stages, and rewards a relic on vic
   assert.equal(restored.reignVow.id, 'vow_provacao');
   assert.equal(restored.reignVow.completed, true);
 });
+
+test('temptation cards, tactical encounters, living diplomacy, heirlooms, and whispers work correctly', async () => {
+  await loadAllDynastyDecks();
+  const {
+    TEMPTATION_CARD_BY_ID,
+    getEncounterStageCard,
+    getHeirWhisperForState,
+  } = await import('../src/data/gameplaySystems.js');
+
+  // 1. Temptation card applies large gain + voluntary timed pact
+  const base = createNewReign(
+    [],
+    { dynastyIndex: 0, dynastyYear: 10, heirArchetypeId: 'fronteira' },
+    fixedRng
+  );
+  const tempted = applyChoice(
+    {
+      ...base,
+      stats: { ceu: 50, povo: 50, exercito: 50, tesouro: 20 },
+      currentCard: TEMPTATION_CARD_BY_ID.tempt_banqueiros,
+    },
+    'right',
+    fixedRng
+  );
+  assert.equal(tempted.stats.tesouro, 42);
+  assert.ok(tempted.timedPacts.some((p) => p.id === 'emprestimo_prata'));
+
+  // 2. Hidden heir whisper has zero digits
+  const whisper = getHeirWhisperForState({ ...base, turn: 2 });
+  assert.ok(typeof whisper === 'string' && whisper.length > 0);
+  assert.equal(/\d/.test(whisper), false, 'Whisper must not expose numeric bonuses');
+
+  // 3. Tactical encounter (imperial_trial) resolves victory and clears conspiracy
+  const encCard1 = getEncounterStageCard('imperial_trial', 0);
+  let encState = {
+    ...base,
+    activeEncounter: { encounterId: 'imperial_trial', stageIndex: 0, score: 0 },
+    activeConspiracy: { advisorId: 'eunuco', turnsLeft: 2 },
+    currentCard: encCard1,
+  };
+  encState = applyChoice(encState, 'left', fixedRng);
+  assert.equal(encState.currentCard.isEncounterCard, true);
+  assert.equal(encState.activeEncounter.stageIndex, 1);
+  encState = applyChoice(encState, 'right', fixedRng);
+  assert.equal(encState.activeEncounter, null);
+  assert.equal(encState.activeConspiracy, null);
+  assert.ok(encState.relics.includes('mapa_estrelas'));
+
+  // 4. Living diplomacy allied aid rescues critical pillar once per reign
+  const aided = applyChoice(
+    {
+      ...base,
+      stats: { ceu: 50, povo: 22, exercito: 50, tesouro: 50 },
+      currentCard: { ...base.currentCard, left: { label: 'Drenar', effects: { povo: -5 } } },
+    },
+    'left',
+    fixedRng,
+    { diplomacySummary: { alliedCount: 2, hostileCount: 0 } }
+  );
+  assert.equal(aided.stats.povo, 27);
+  assert.equal(aided.alliedAidUsed, true);
+
+  // 5. Dynasty heirlooms: lost 1 on deposition, lost all on dynasty fall
+  const withHeirlooms = {
+    ...base,
+    heirlooms: ['estandarte_fundador', 'grande_canal'],
+    stats: { ceu: 50, povo: 50, exercito: 2, tesouro: 50 },
+    currentCard: { ...base.currentCard, left: { label: 'Colapso', effects: { exercito: -10 } } },
+  };
+  const endedFall = applyChoice(withHeirlooms, 'left', fixedRng);
+  assert.equal(endedFall.status, 'dead');
+  if (endedFall.deathCause.isDynastyFall) {
+    assert.equal(endedFall.heirlooms.length, 0);
+  } else if (endedFall.deathCause.deathType === 'deposicao') {
+    assert.equal(endedFall.heirlooms.length, 1);
+    assert.ok(endedFall.deathCause.lostHeirloomTitle);
+  }
+});
