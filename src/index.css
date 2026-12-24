@@ -1928,7 +1928,7 @@ button:focus-visible {
 
 .capital-map-frame {
   position: relative;
-  width: 100%;
+  width: min(100%, clamp(148px, 24dvh, 248px));
   margin: 0 auto;
   aspect-ratio: 1 / 1;
   border-radius: 2px;
@@ -5193,8 +5193,8 @@ button:focus-visible {
   }
 
   .center-theater {
-    gap: 8px;
-    padding: 0 0 24px;
+    gap: 6px;
+    padding: 0 0 10px;
   }
 
   .status-bar {
@@ -5233,8 +5233,8 @@ button:focus-visible {
   }
 
   .card-stack {
-    width: clamp(280px, 36dvh, 336px);
-    height: clamp(324px, 43dvh, 386px);
+    width: clamp(252px, 33dvh, 314px);
+    height: clamp(290px, 39dvh, 358px);
   }
 
   .choice-row-below {
@@ -5244,29 +5244,42 @@ button:focus-visible {
   }
 
   .choice-plaque {
-    min-height: 62px;
-    padding: 10px 26px;
+    min-height: 54px;
+    padding: 8px 22px;
+  }
+
+  .dragon-seal-btn {
+    margin-top: 0;
+    padding: 4px 12px 4px 5px;
+  }
+
+  .margin-flank--left {
+    padding: 8px 14px 8px 0;
   }
 
   .sovereign-cartouche {
-    padding: 14px 14px 13px;
+    padding: 10px 12px 9px;
   }
 
   .dynasty-calligraphy {
-    font-size: 2.5rem;
+    font-size: 2.2rem;
   }
 
   .reign-divider {
-    margin: 11px 0;
+    margin: 7px 0;
   }
 
   .reign-year-roman {
-    font-size: 2rem;
+    font-size: 1.72rem;
   }
 
   .dynasty-century-progress {
-    margin-top: 10px;
-    padding-top: 9px;
+    margin-top: 7px;
+    padding-top: 6px;
+  }
+
+  .sovereign-season-row {
+    margin-top: 5px;
   }
 
   .missions-ledger {
@@ -5277,21 +5290,21 @@ button:focus-visible {
 
   .capital-map-block {
     margin: auto 0 0;
-    padding-top: 12px;
-    gap: 5px;
+    padding-top: 8px;
+    gap: 4px;
   }
 
   .capital-map-frame {
-    width: min(100%, 256px);
+    width: min(100%, 23dvh);
   }
 
   .flank-footer-actions {
-    gap: 8px;
-    padding-top: 8px;
+    gap: 6px;
+    padding-top: 6px;
   }
 
   .flank-tally {
-    padding: 6px 14px;
+    padding: 6px 13px;
     gap: 8px;
   }
 
@@ -5341,7 +5354,12 @@ button:focus-visible {
 
 @media (max-height: 700px) and (min-width: 981px) {
   .capital-map-frame {
-    width: min(100%, 204px);
+    width: min(100%, 20dvh);
+  }
+
+  .card-stack {
+    width: clamp(224px, 31dvh, 272px);
+    height: clamp(256px, 36dvh, 312px);
   }
 
   .flank-tally {
