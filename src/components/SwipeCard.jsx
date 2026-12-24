@@ -27,7 +27,6 @@ function getCommitThreshold(pointerType = null) {
 export function SwipeCard({
   card,
   dynastyId = 'han',
-  echoHint = null,
   advisorMood = 'neutro',
   dragonSealUsed = false,
   onInvokeDragonSeal = null,
@@ -418,9 +417,6 @@ export function SwipeCard({
                 <span className="event-chronicle-ornament" aria-hidden="true">✦</span>
                 <span>{card.eventTitle}</span>
               </div>
-            )}
-            {echoHint && (
-              <div className="card-echo-hint">{echoHint}</div>
             )}
             <span className="petition-watermark" aria-hidden="true">
               {character.hanzi}

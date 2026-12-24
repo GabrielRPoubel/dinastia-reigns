@@ -24,7 +24,6 @@ import {
 } from './engine/gameEngine.js';
 import {
   getAdvisorMood,
-  getCardEchoHint,
   getDynastyAct,
   getSeasonForTurn,
   updateDiplomacyLog,
@@ -649,10 +648,6 @@ export function App() {
     [gameState.turn, gameState.year]
   );
   const currentAct = useMemo(() => getDynastyAct(dynastyYear), [dynastyYear]);
-  const currentEchoHint = useMemo(
-    () => (screen === 'playing' ? getCardEchoHint(gameState.currentCard, gameState) : null),
-    [screen, gameState]
-  );
   const currentAdvisorMood = useMemo(() => {
     const charId = gameState.currentCard?.characterId;
     if (!charId) return 'neutro';
@@ -960,7 +955,6 @@ export function App() {
                   key={`${activeDynasty.id}-${gameState.currentCard.id}`}
                   card={gameState.currentCard}
                   dynastyId={activeDynasty.id}
-                  echoHint={currentEchoHint}
                   advisorMood={currentAdvisorMood}
                   dragonSealUsed={Boolean(gameState.dragonSealUsed)}
                   onInvokeDragonSeal={
