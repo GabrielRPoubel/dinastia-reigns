@@ -5,6 +5,8 @@ import { BrushArrow, BrushStrokeBg } from './Icons.jsx';
 
 const COMMIT_THRESHOLD = 95;
 const MOBILE_COMMIT_THRESHOLD = 64;
+const FLICK_MIN_OFFSET = 36;
+const FLICK_MIN_VELOCITY = 0.45; // px/ms
 const PREVIEW_THRESHOLD = 22;
 const MAX_DRAG = 210;
 const MAX_TILT_DEG = 5;
@@ -12,8 +14,11 @@ const LEAN_X = 24;
 const LEAN_DEG = 4;
 const REST_TILT = { rx: 0, ry: 0, sx: 50, sy: 48, active: false };
 
-function getCommitThreshold() {
-  if (typeof window !== 'undefined' && window.innerWidth <= 520) {
+function getCommitThreshold(pointerType = null) {
+  if (pointerType === 'touch') {
+    return MOBILE_COMMIT_THRESHOLD;
+  }
+  if (typeof window !== 'undefined' && window.innerWidth <= 980) {
     return MOBILE_COMMIT_THRESHOLD;
   }
   return COMMIT_THRESHOLD;
@@ -29,6 +34,7 @@ export function SwipeCard({
   const character = CHARACTERS[card.characterId] || CHARACTERS.chanceler;
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isTouchDrag, setIsTouchDrag] = useState(false);
   const [exitDirection, setExitDirection] = useState(null);
   const [exitOrigin, setExitOrigin] = useState({ x: 0, y: 0, rot: 0 });
   const [hoveredSide, setHoveredSide] = useState(null);
@@ -36,6 +42,11 @@ export function SwipeCard({
 
   const startXRef = useRef(0);
   const activePointerIdRef = useRef(null);
+  const activePointerTypeRef = useRef(null);
+  const dragStartTimeRef = useRef(0);
+  const lastPointerXRef = useRef(0);
+  const lastPointerTimeRef = useRef(0);
+  const lastVelocityRef = useRef(0);
   const isAnimatingOutRef = useRef(false);
   const exitTimerRef = useRef(null);
   const lastPreviewRef = useRef(null);
@@ -92,10 +103,18 @@ export function SwipeCard({
   }, [emitPreview, isDragging]);
 
   const triggerChoice = useCallback(
-    (direction, dragOverride = null) => {
+    (direction, dragOverride = null, isTouchCommit = false) => {
       if (isAnimatingOutRef.current) return;
       isAnimatingOutRef.current = true;
       lastHoverSoundSideRef.current = null;
+
+      if (isTouchCommit) {
+        try {
+          navigator.vibrate?.(10);
+        } catch {
+          // Ignore unsupported or blocked haptic APIs
+        }
+      }
 
       let originX = 0;
       let originY = 0;
@@ -169,11 +188,19 @@ export function SwipeCard({
     if (isAnimatingOutRef.current) return;
     if (event.button !== undefined && event.button !== 0) return;
 
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const pointerType = event.pointerType || 'mouse';
     activePointerIdRef.current = event.pointerId;
+    activePointerTypeRef.current = pointerType;
     startXRef.current = event.clientX;
+    dragStartTimeRef.current = now;
+    lastPointerXRef.current = event.clientX;
+    lastPointerTimeRef.current = now;
+    lastVelocityRef.current = 0;
     setTilt(REST_TILT);
     setHoveredSide(null);
     lastHoverSoundSideRef.current = null;
+    setIsTouchDrag(pointerType === 'touch');
     setIsDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }, []);
@@ -183,6 +210,13 @@ export function SwipeCard({
       if (isAnimatingOutRef.current) return;
 
       if (isDragging && activePointerIdRef.current === event.pointerId) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const dt = now - lastPointerTimeRef.current;
+        if (dt > 0) {
+          lastVelocityRef.current = (event.clientX - lastPointerXRef.current) / dt;
+          lastPointerXRef.current = event.clientX;
+          lastPointerTimeRef.current = now;
+        }
         const dx = event.clientX - startXRef.current;
         const clamped = Math.max(-MAX_DRAG, Math.min(MAX_DRAG, dx));
         setDragOffset(clamped);
@@ -228,9 +262,28 @@ export function SwipeCard({
   const handlePointerUp = useCallback(
     (event) => {
       if (!isDragging || activePointerIdRef.current !== event.pointerId) return;
+      const pointerType = event.pointerType || activePointerTypeRef.current;
+      const isTouch = pointerType === 'touch';
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const dx = event.clientX - startXRef.current;
+      const totalDt = Math.max(1, now - dragStartTimeRef.current);
+      const overallVelocity = dx / totalDt;
+      const timeSinceLastMove = now - lastPointerTimeRef.current;
+      const effectiveVelocity =
+        timeSinceLastMove <= 80 && Math.abs(lastVelocityRef.current) > 0
+          ? lastVelocityRef.current
+          : overallVelocity;
+      const isTouchFlick =
+        isTouch &&
+        Math.abs(dx) >= FLICK_MIN_OFFSET &&
+        Math.abs(effectiveVelocity) >= FLICK_MIN_VELOCITY &&
+        Math.sign(effectiveVelocity) === Math.sign(dx);
+
       activePointerIdRef.current = null;
+      activePointerTypeRef.current = null;
+      lastVelocityRef.current = 0;
       lastHoverSoundSideRef.current = null;
+      setIsTouchDrag(false);
       setIsDragging(false);
 
       try {
@@ -239,11 +292,11 @@ export function SwipeCard({
         // Ignore if pointer capture was already released
       }
 
-      const threshold = getCommitThreshold();
-      if (dx <= -threshold) {
-        triggerChoice('left', dx);
-      } else if (dx >= threshold) {
-        triggerChoice('right', dx);
+      const threshold = getCommitThreshold(pointerType);
+      if (dx <= -threshold || (isTouchFlick && dx < 0)) {
+        triggerChoice('left', dx, isTouch);
+      } else if (dx >= threshold || (isTouchFlick && dx > 0)) {
+        triggerChoice('right', dx, isTouch);
       } else {
         setDragOffset(0);
         emitPreview(null);
@@ -254,7 +307,10 @@ export function SwipeCard({
 
   const handlePointerCancel = useCallback(() => {
     activePointerIdRef.current = null;
+    activePointerTypeRef.current = null;
+    lastVelocityRef.current = 0;
     lastHoverSoundSideRef.current = null;
+    setIsTouchDrag(false);
     setIsDragging(false);
     setDragOffset(0);
     setTilt(REST_TILT);
@@ -262,6 +318,7 @@ export function SwipeCard({
   }, [emitPreview]);
 
   // Unified transform & tactile sheen/lift properties across all interactive states
+  const commitThreshold = getCommitThreshold(isTouchDrag ? 'touch' : null);
   let visualX = 0;
   let visualY = 0;
   let visualRotateZ = 0;
@@ -281,7 +338,7 @@ export function SwipeCard({
     lift = 1;
   } else if (isDragging) {
     const dragNorm = dragOffset / MAX_DRAG;
-    const dragProgress = Math.min(1, Math.abs(dragOffset) / COMMIT_THRESHOLD);
+    const dragProgress = Math.min(1, Math.abs(dragOffset) / commitThreshold);
     visualX = dragOffset;
     visualY = -4 + Math.abs(dragOffset) * 0.04;
     visualRotateZ = dragOffset * 0.055;
@@ -316,7 +373,6 @@ export function SwipeCard({
     }
   }
 
-  const commitThreshold = getCommitThreshold();
   const commitProgress = dragDirection
     ? Math.min(
         1,

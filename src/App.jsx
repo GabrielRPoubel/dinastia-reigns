@@ -153,6 +153,8 @@ export function App() {
   const [previewDirection, setPreviewDirection] = useState(null);
   const [isLineageOpen, setIsLineageOpen] = useState(false);
   const [isMobileLedgerOpen, setIsMobileLedgerOpen] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const [isSheetDragging, setIsSheetDragging] = useState(false);
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [pulseKey, setPulseKey] = useState(0);
   const [muted, setMuted] = useState(() => isMuted());
@@ -163,6 +165,8 @@ export function App() {
   const gameStateRef = useRef(gameState);
   const ceremonyTimerRef = useRef(null);
   const missionToastTimerRef = useRef(null);
+  const sheetTouchStartYRef = useRef(null);
+  const sheetDragYRef = useRef(0);
 
   useEffect(() => {
     persistenceRef.current = persistence;
@@ -355,23 +359,58 @@ export function App() {
     setScreen('playing');
   }, []);
 
+  const closeMobileLedger = useCallback(() => {
+    sheetTouchStartYRef.current = null;
+    sheetDragYRef.current = 0;
+    setIsSheetDragging(false);
+    setSheetDragY(0);
+    setIsMobileLedgerOpen(false);
+  }, []);
+
+  const handleSheetTouchStart = useCallback((event) => {
+    if (event.touches.length !== 1) return;
+    sheetTouchStartYRef.current = event.touches[0].clientY;
+    sheetDragYRef.current = 0;
+    setIsSheetDragging(true);
+  }, []);
+
+  const handleSheetTouchMove = useCallback((event) => {
+    if (sheetTouchStartYRef.current === null || event.touches.length !== 1) return;
+    const dy = event.touches[0].clientY - sheetTouchStartYRef.current;
+    const nextY = dy > 0 ? dy : 0;
+    sheetDragYRef.current = nextY;
+    setSheetDragY(nextY);
+  }, []);
+
+  const handleSheetTouchEnd = useCallback(() => {
+    if (sheetTouchStartYRef.current === null) return;
+    const dragged = sheetDragYRef.current;
+    sheetTouchStartYRef.current = null;
+    sheetDragYRef.current = 0;
+    setIsSheetDragging(false);
+    setSheetDragY(0);
+    if (dragged >= 72) {
+      setIsMobileLedgerOpen(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isMobileLedgerOpen) return undefined;
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setIsMobileLedgerOpen(false);
+        closeMobileLedger();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMobileLedgerOpen]);
+  }, [closeMobileLedger, isMobileLedgerOpen]);
 
   const handleReturnToTitle = useCallback(() => {
     playPaperHover();
     setPreviewDirection(null);
-    setIsMobileLedgerOpen(false);
+    closeMobileLedger();
     setScreen('title');
-  }, []);
+  }, [closeMobileLedger]);
 
   const handleChoose = useCallback(
     (direction) => {
@@ -807,6 +846,22 @@ export function App() {
                   crises={activeCrises}
                 />
 
+                {activeCrises.length > 0 && (
+                  <div className="mobile-crisis-bar" role="status" aria-live="polite">
+                    {activeCrises.map((crisis) => (
+                      <span
+                        key={crisis.key}
+                        className={`mobile-crisis-chip crisis-omen-item--${crisis.pillar} crisis-omen-item--${crisis.side}`}
+                      >
+                        <span className="crisis-omen-chop" aria-hidden="true">
+                          {crisis.hanzi}
+                        </span>
+                        <span className="crisis-omen-label">{crisis.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <SwipeCard
                   key={`${activeDynasty.id}-${gameState.currentCard.id}`}
                   card={gameState.currentCard}
@@ -890,39 +945,36 @@ export function App() {
             </div>
           </aside>
 
-          {/* COMPACT MOBILE FOOTER (only shown on < 980px viewports) */}
+          {/* COMPACT MOBILE FOOTER (only shown on <= 980px viewports) */}
           <footer className="compact-footer">
             <button
               type="button"
-              className="compact-sovereign compact-sovereign-btn"
+              className="compact-court-btn"
               onClick={() => {
                 playPaperHover();
                 setIsMobileLedgerOpen(true);
               }}
-              aria-label="Abrir Mandatos e Decretos"
+              aria-expanded={isMobileLedgerOpen}
+              aria-label={
+                activeCrises.length > 0
+                  ? `Abrir Mandatos, Presságios (${activeCrises.length}) e Decretos`
+                  : 'Abrir Mandatos e Decretos'
+              }
             >
               <span className="compact-hanzi">{gameState.emperor.dynastyHanzi}</span>
               <span className="compact-name">
                 {gameState.emperor.name} · {toRoman(gameState.year)}
               </span>
+              {activeCrises.length + gameState.flags.length > 0 && (
+                <span
+                  className={`compact-badge${activeCrises.length > 0 ? ' is-alert' : ''}`}
+                  aria-hidden="true"
+                >
+                  {activeCrises.length > 0 ? activeCrises.length : gameState.flags.length}
+                </span>
+              )}
             </button>
             <div className="compact-footer-actions">
-              <button
-                type="button"
-                className="ink-link compact-mandates-btn"
-                onClick={() => {
-                  playPaperHover();
-                  setIsMobileLedgerOpen(true);
-                }}
-                aria-expanded={isMobileLedgerOpen}
-              >
-                <span>Mandatos</span>
-                {gameState.flags.length > 0 && (
-                  <span className="compact-badge" aria-hidden="true">
-                    {gameState.flags.length}
-                  </span>
-                )}
-              </button>
               <button
                 type="button"
                 className="compact-tally compact-tally--home"
@@ -950,34 +1002,48 @@ export function App() {
               role="dialog"
               aria-modal="true"
               aria-label="Mandatos e Decretos"
-              onClick={() => setIsMobileLedgerOpen(false)}
+              onClick={closeMobileLedger}
             >
               <div
-                className="mobile-ledger-sheet"
+                className={`mobile-ledger-sheet${isSheetDragging ? ' is-dragging' : ''}`}
+                style={
+                  sheetDragY > 0
+                    ? { transform: `translateY(${sheetDragY}px)` }
+                    : undefined
+                }
                 onClick={(event) => event.stopPropagation()}
               >
-                <div className="mobile-ledger-head">
-                  <div className="mobile-ledger-id">
-                    <span className="mobile-ledger-hanzi" aria-hidden="true">
-                      {gameState.emperor.dynastyHanzi}
-                    </span>
-                    <div>
-                      <span className="sovereign-dynasty">
-                        Dinastia {gameState.emperor.dynasty}
+                <div
+                  className="mobile-ledger-drag-zone"
+                  onTouchStart={handleSheetTouchStart}
+                  onTouchMove={handleSheetTouchMove}
+                  onTouchEnd={handleSheetTouchEnd}
+                  onTouchCancel={handleSheetTouchEnd}
+                >
+                  <div className="mobile-ledger-handle" aria-hidden="true" />
+                  <div className="mobile-ledger-head">
+                    <div className="mobile-ledger-id">
+                      <span className="mobile-ledger-hanzi" aria-hidden="true">
+                        {gameState.emperor.dynastyHanzi}
                       </span>
-                      <strong className="mobile-ledger-name">
-                        {gameState.emperor.name} · Ano {toRoman(gameState.year)}
-                      </strong>
+                      <div>
+                        <span className="sovereign-dynasty">
+                          Dinastia {gameState.emperor.dynasty}
+                        </span>
+                        <strong className="mobile-ledger-name">
+                          {gameState.emperor.name} · Ano {toRoman(gameState.year)}
+                        </strong>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      className="handscroll-close"
+                      onClick={closeMobileLedger}
+                      aria-label="Fechar Mandatos e Decretos"
+                    >
+                      ✕
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="handscroll-close"
-                    onClick={() => setIsMobileLedgerOpen(false)}
-                    aria-label="Fechar Mandatos e Decretos"
-                  >
-                    ✕
-                  </button>
                 </div>
 
                 <div className="dynasty-century-progress">
@@ -993,6 +1059,29 @@ export function App() {
                     />
                   </div>
                 </div>
+
+                {activeCrises.length > 0 && (
+                  <div
+                    className="flank-crisis-ledger mobile-ledger-section"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className="marginalia-kicker flank-crisis-kicker">
+                      Presságios
+                    </span>
+                    {activeCrises.map((crisis) => (
+                      <div
+                        key={crisis.key}
+                        className={`crisis-omen-item crisis-omen-item--${crisis.pillar} crisis-omen-item--${crisis.side} flank-crisis-item`}
+                      >
+                        <span className="crisis-omen-chop" aria-hidden="true">
+                          {crisis.hanzi}
+                        </span>
+                        <span className="crisis-omen-label">{crisis.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {activeMissions.length > 0 && (
                   <div className="missions-ledger mobile-ledger-section">
