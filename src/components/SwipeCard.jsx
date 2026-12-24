@@ -1,0 +1,450 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CHARACTERS } from '../data/cards.js';
+import { CharacterPortrait } from './CharacterPortrait.jsx';
+import { BrushArrow, BrushStrokeBg, ScrollFlourish } from './Icons.jsx';
+
+const COMMIT_THRESHOLD = 95;
+const PREVIEW_THRESHOLD = 22;
+const MAX_DRAG = 210;
+const MAX_TILT_DEG = 5;
+const LEAN_X = 24;
+const LEAN_DEG = 4;
+const REST_TILT = { rx: 0, ry: 0, sx: 50, sy: 48, active: false };
+
+export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
+  const character = CHARACTERS[card.characterId] || CHARACTERS.chanceler;
+  const [dragOffset, setDragOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [exitDirection, setExitDirection] = useState(null);
+  const [hoveredSide, setHoveredSide] = useState(null);
+  const [tilt, setTilt] = useState(REST_TILT);
+
+  const startXRef = useRef(0);
+  const activePointerIdRef = useRef(null);
+  const isAnimatingOutRef = useRef(false);
+  const exitTimerRef = useRef(null);
+  const lastPreviewRef = useRef(null);
+  const lastHoverSoundSideRef = useRef(null);
+
+  const emitPreview = useCallback(
+    (side) => {
+      if (lastPreviewRef.current === side) return;
+      lastPreviewRef.current = side;
+      onPreviewChange?.(side);
+    },
+    [onPreviewChange]
+  );
+
+  // Clean up any pending exit timer on unmount
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Derived active direction for decree ribbon, stamp ghost & pillar dot preview
+  const dragDirection =
+    dragOffset <= -PREVIEW_THRESHOLD
+      ? 'left'
+      : dragOffset >= PREVIEW_THRESHOLD
+        ? 'right'
+        : null;
+
+  const activePreview = exitDirection ? null : dragDirection || hoveredSide;
+
+  const handleFlankEnter = useCallback(
+    (side) => {
+      if (isAnimatingOutRef.current) return;
+      setTilt(REST_TILT);
+      setHoveredSide(side);
+      emitPreview(side);
+      if (lastHoverSoundSideRef.current !== side) {
+        lastHoverSoundSideRef.current = side;
+        onHoverSound?.();
+      }
+    },
+    [emitPreview, onHoverSound]
+  );
+
+  const handleFlankLeave = useCallback(() => {
+    lastHoverSoundSideRef.current = null;
+    setHoveredSide(null);
+    if (!isDragging) {
+      emitPreview(null);
+    }
+  }, [emitPreview, isDragging]);
+
+  const triggerChoice = useCallback(
+    (direction) => {
+      if (isAnimatingOutRef.current) return;
+      isAnimatingOutRef.current = true;
+      lastHoverSoundSideRef.current = null;
+      setHoveredSide(null);
+      setTilt(REST_TILT);
+      setExitDirection(direction);
+      emitPreview(null);
+
+      window.dispatchEvent(
+        new CustomEvent('sumie:ink-burst', {
+          detail: {
+            direction,
+            x: window.innerWidth * 0.5,
+            y: window.innerHeight * 0.52,
+          },
+        })
+      );
+
+      exitTimerRef.current = window.setTimeout(() => {
+        onChoose(direction);
+      }, 240);
+    },
+    [emitPreview, onChoose]
+  );
+
+  // Keyboard shortcuts (ArrowLeft / A, ArrowRight / D)
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.repeat || isAnimatingOutRef.current) return;
+      const target = event.target;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
+        event.preventDefault();
+        triggerChoice('left');
+      } else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') {
+        event.preventDefault();
+        triggerChoice('right');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [triggerChoice]);
+
+  const handlePointerDown = useCallback((event) => {
+    if (isAnimatingOutRef.current) return;
+    if (event.button !== undefined && event.button !== 0) return;
+
+    activePointerIdRef.current = event.pointerId;
+    startXRef.current = event.clientX;
+    setTilt(REST_TILT);
+    setHoveredSide(null);
+    lastHoverSoundSideRef.current = null;
+    setIsDragging(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }, []);
+
+  const handlePointerMove = useCallback(
+    (event) => {
+      if (isAnimatingOutRef.current) return;
+
+      if (isDragging && activePointerIdRef.current === event.pointerId) {
+        const dx = event.clientX - startXRef.current;
+        const clamped = Math.max(-MAX_DRAG, Math.min(MAX_DRAG, dx));
+        setDragOffset(clamped);
+
+        const nextPreview =
+          clamped <= -PREVIEW_THRESHOLD
+            ? 'left'
+            : clamped >= PREVIEW_THRESHOLD
+              ? 'right'
+              : null;
+        if (nextPreview && lastHoverSoundSideRef.current !== nextPreview) {
+          lastHoverSoundSideRef.current = nextPreview;
+          onHoverSound?.();
+        } else if (!nextPreview) {
+          lastHoverSoundSideRef.current = null;
+        }
+        emitPreview(nextPreview);
+        return;
+      }
+
+      // Subtle tactile 3D tilt + dynamic specular sheen following cursor on the card
+      if (!isDragging && !hoveredSide && event.pointerType !== 'touch') {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        const nx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+        const ny = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+        const px = nx - 0.5;
+        const py = ny - 0.5;
+        const ry = Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, px * MAX_TILT_DEG * 2));
+        const rx = Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, -py * MAX_TILT_DEG * 2));
+        setTilt({ rx, ry, sx: nx * 100, sy: ny * 100, active: true });
+      }
+    },
+    [emitPreview, hoveredSide, isDragging, onHoverSound]
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    if (!isDragging) {
+      setTilt(REST_TILT);
+    }
+  }, [isDragging]);
+
+  const handlePointerUp = useCallback(
+    (event) => {
+      if (!isDragging || activePointerIdRef.current !== event.pointerId) return;
+      const dx = event.clientX - startXRef.current;
+      activePointerIdRef.current = null;
+      lastHoverSoundSideRef.current = null;
+      setIsDragging(false);
+
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture was already released
+      }
+
+      if (dx <= -COMMIT_THRESHOLD) {
+        triggerChoice('left');
+      } else if (dx >= COMMIT_THRESHOLD) {
+        triggerChoice('right');
+      } else {
+        setDragOffset(0);
+        emitPreview(null);
+      }
+    },
+    [emitPreview, isDragging, triggerChoice]
+  );
+
+  const handlePointerCancel = useCallback(() => {
+    activePointerIdRef.current = null;
+    lastHoverSoundSideRef.current = null;
+    setIsDragging(false);
+    setDragOffset(0);
+    setTilt(REST_TILT);
+    emitPreview(null);
+  }, [emitPreview]);
+
+  // Unified transform & tactile sheen/lift properties across all interactive states
+  let visualX = 0;
+  let visualY = 0;
+  let visualRotateZ = 0;
+  let visualRotateX = 0;
+  let visualRotateY = 0;
+  let sheenX = 50;
+  let sheenY = 48;
+  let lift = 0;
+
+  if (exitDirection === 'left') {
+    visualX = -460;
+    visualY = 22;
+    visualRotateZ = -18;
+    sheenX = 12;
+    sheenY = 32;
+    lift = 1;
+  } else if (exitDirection === 'right') {
+    visualX = 460;
+    visualY = 22;
+    visualRotateZ = 18;
+    sheenX = 88;
+    sheenY = 32;
+    lift = 1;
+  } else if (isDragging) {
+    const dragNorm = dragOffset / MAX_DRAG;
+    const dragProgress = Math.min(1, Math.abs(dragOffset) / COMMIT_THRESHOLD);
+    visualX = dragOffset;
+    visualY = -4 + Math.abs(dragOffset) * 0.04;
+    visualRotateZ = dragOffset * 0.055;
+    visualRotateY = dragNorm * 7;
+    sheenX = Math.max(0, Math.min(100, 50 + dragNorm * 46));
+    sheenY = Math.max(0, Math.min(100, 44 - Math.abs(dragNorm) * 18));
+    lift = Math.min(1, 0.52 + dragProgress * 0.48);
+  } else if (hoveredSide === 'left') {
+    visualX = -LEAN_X;
+    visualY = 2;
+    visualRotateZ = -LEAN_DEG;
+    visualRotateY = -3;
+    sheenX = 24;
+    sheenY = 36;
+    lift = 0.56;
+  } else if (hoveredSide === 'right') {
+    visualX = LEAN_X;
+    visualY = 2;
+    visualRotateZ = LEAN_DEG;
+    visualRotateY = 3;
+    sheenX = 76;
+    sheenY = 36;
+    lift = 0.56;
+  } else {
+    visualRotateX = tilt.rx;
+    visualRotateY = tilt.ry;
+    sheenX = tilt.sx;
+    sheenY = tilt.sy;
+    if (tilt.active) {
+      const tiltMagnitude = Math.min(1, Math.hypot(tilt.rx, tilt.ry) / MAX_TILT_DEG);
+      lift = 0.24 + tiltMagnitude * 0.24;
+    }
+  }
+
+  const commitProgress = dragDirection
+    ? Math.min(
+        1,
+        (Math.abs(dragOffset) - PREVIEW_THRESHOLD) /
+          (COMMIT_THRESHOLD - PREVIEW_THRESHOLD)
+      )
+    : hoveredSide
+      ? 0.85
+      : 0;
+
+  const ribbonOpacity = dragDirection ? Math.min(1, 0.28 + commitProgress * 0.72) : 0;
+  const stampOpacity = activePreview ? Math.min(0.88, 0.16 + commitProgress * 0.72) : 0;
+  const stampScale = activePreview ? 0.82 + commitProgress * 0.24 : 0.78;
+
+  const cardClasses = [
+    'swipe-card',
+    'card-enter',
+    isDragging ? 'is-dragging' : '',
+    exitDirection ? 'is-exiting' : '',
+    !isDragging && !exitDirection && hoveredSide === 'left' ? 'is-leaning-left' : '',
+    !isDragging && !exitDirection && hoveredSide === 'right' ? 'is-leaning-right' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const promptText = card.prompt || '';
+  const firstChar = promptText.slice(0, 1);
+  const restPrompt = promptText.slice(1);
+
+  return (
+    <div className="audience-stage">
+      {/* Illuminated Chinese manuscript petition speech */}
+      <div className="prompt-scroll">
+        <div className="prompt-manuscript">
+          <span className="prompt-quote prompt-quote--open" aria-hidden="true">
+            「
+          </span>
+          <p className="prompt-text">
+            {firstChar && <span className="prompt-dropcap">{firstChar}</span>}
+            {restPrompt}
+          </p>
+          <span className="prompt-quote prompt-quote--close" aria-hidden="true">
+            」
+          </span>
+        </div>
+        <ScrollFlourish className="prompt-flourish" />
+      </div>
+
+      {/* Grand central Gongbi portrait card */}
+      <div className="card-center-column">
+        <div className="card-stack">
+          <div className="card-back card-back--2" aria-hidden="true" />
+          <div className="card-back card-back--1" aria-hidden="true" />
+
+          <article
+            className={cardClasses}
+            style={{
+              '--sheen-x': `${sheenX.toFixed(1)}%`,
+              '--sheen-y': `${sheenY.toFixed(1)}%`,
+              '--lift': lift.toFixed(3),
+              transform: `perspective(950px) translate3d(${visualX}px, ${visualY}px, 0) rotate(${visualRotateZ}deg) rotateX(${visualRotateX}deg) rotateY(${visualRotateY}deg)`,
+            }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            aria-live="polite"
+          >
+            {/* Artisanal calligraphic decree ribbon (drag only so plaque hover avoids duplicate text) */}
+            <div
+              className={`decree-ribbon ${
+                dragDirection === 'left'
+                  ? 'decree-ribbon--left is-visible'
+                  : dragDirection === 'right'
+                    ? 'decree-ribbon--right is-visible'
+                    : ''
+              }`}
+              style={{ opacity: dragDirection ? ribbonOpacity : 0 }}
+              aria-hidden="true"
+            >
+              <span className="decree-ribbon-text">
+                {dragDirection === 'left'
+                  ? card.left.label
+                  : dragDirection === 'right'
+                    ? card.right.label
+                    : ''}
+              </span>
+            </div>
+
+            {/* Ghost vermilion/jade seal stamp previewing commit */}
+            <div
+              className={`decree-stamp-ghost ${
+                activePreview === 'left'
+                  ? 'decree-stamp-ghost--left'
+                  : activePreview === 'right'
+                    ? 'decree-stamp-ghost--right'
+                    : ''
+              }`}
+              style={{
+                opacity: activePreview ? stampOpacity : 0,
+                scale: stampScale.toFixed(3),
+              }}
+              aria-hidden="true"
+            >
+              {activePreview === 'left' ? '否' : activePreview === 'right' ? '允' : ''}
+            </div>
+
+            <div className="card-body">
+              <CharacterPortrait character={character} />
+
+              <div className="character-meta">
+                <span className="character-role">{character.role}</span>
+                <h2 className="character-name">{character.name}</h2>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      {/* Sumi-e dry-brushstroke option buttons placed cleanly below the card */}
+      <div className="choice-row-below">
+        <button
+          type="button"
+          className={`choice-plaque choice-plaque--left ${
+            activePreview === 'left' ? 'is-active' : ''
+          }`}
+          onMouseEnter={() => handleFlankEnter('left')}
+          onMouseLeave={handleFlankLeave}
+          onFocus={() => handleFlankEnter('left')}
+          onBlur={handleFlankLeave}
+          onClick={() => triggerChoice('left')}
+        >
+          <BrushStrokeBg direction="left" className="plaque-brush-bg" />
+          <span className="plaque-brush-content">
+            <BrushArrow direction="left" size={16} className="plaque-brush-arrow" />
+            <span className="plaque-label">{card.left.label}</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`choice-plaque choice-plaque--right ${
+            activePreview === 'right' ? 'is-active' : ''
+          }`}
+          onMouseEnter={() => handleFlankEnter('right')}
+          onMouseLeave={handleFlankLeave}
+          onFocus={() => handleFlankEnter('right')}
+          onBlur={handleFlankLeave}
+          onClick={() => triggerChoice('right')}
+        >
+          <BrushStrokeBg direction="right" className="plaque-brush-bg" />
+          <span className="plaque-brush-content">
+            <span className="plaque-label">{card.right.label}</span>
+            <BrushArrow direction="right" size={16} className="plaque-brush-arrow" />
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,817 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CHARACTERS } from './data/cards.js';
+import {
+  DYNASTIES,
+  DYNASTY_DURATION,
+  FLAG_EFFECTS,
+  FLAG_LABELS,
+  getDynastyByIndex,
+} from './data/emperors.js';
+import { getMissionById, refillActiveMissions } from './data/missions.js';
+import {
+  applyChoice,
+  createNewReign,
+  evaluateMissions,
+  getActiveCrises,
+  getImpactIndicators,
+  loadPersistence,
+  rehydrateReign,
+  savePersistence,
+  serializeReign,
+} from './engine/gameEngine.js';
+import {
+  isMuted,
+  playCardCommit,
+  playChronicleOpen,
+  playCoronation,
+  playDangerDrum,
+  playDeathGong,
+  playDynastyChange,
+  playMissionComplete,
+  playPaperHover,
+  setAmbienceDynasty,
+  startAmbience,
+  stopAmbience,
+  toggleMute,
+} from './engine/soundEngine.js';
+import { InkFilters } from './components/InkFilters.jsx';
+import { SumieCanvas } from './components/SumieCanvas.jsx';
+import { CrisisOverlay } from './components/CrisisOverlay.jsx';
+import { StatusBars } from './components/StatusBars.jsx';
+import { SwipeCard } from './components/SwipeCard.jsx';
+import { TitleScreen } from './components/TitleScreen.jsx';
+import { DeathScreen } from './components/DeathScreen.jsx';
+import { LineageModal } from './components/LineageModal.jsx';
+import { BellIcon, ScrollIcon } from './components/Icons.jsx';
+
+function toRoman(num) {
+  const n = Math.max(1, Math.floor(num));
+  const pairs = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ];
+  let rem = n;
+  let out = '';
+  for (const [val, sym] of pairs) {
+    while (rem >= val) {
+      out += sym;
+      rem -= val;
+    }
+  }
+  return out;
+}
+
+const MAXIMS = [
+  '天命無常',
+  '水能載舟',
+  '居安思危',
+  '民為邦本',
+  '和而不同',
+];
+
+const CEREMONY_DURATION_MS = 3400;
+const MISSION_TOAST_DURATION_MS = 3200;
+
+export function App() {
+  const bootData = useMemo(() => {
+    const loaded = loadPersistence();
+    const dynastyIndex = Number.isInteger(loaded.dynastyIndex) ? loaded.dynastyIndex : 0;
+    const dynastyYear = Number.isFinite(loaded.dynastyYear) ? loaded.dynastyYear : 1;
+    const lineage = Array.isArray(loaded.lineage) ? loaded.lineage : [];
+    const completedMissionIds = Array.isArray(loaded.completedMissionIds)
+      ? loaded.completedMissionIds
+      : [];
+
+    const restoredReign = rehydrateReign(loaded.activeReign);
+    const initialGameState =
+      restoredReign ||
+      createNewReign(lineage, {
+        dynastyIndex,
+        dynastyYear,
+      });
+
+    const initialDynastyId =
+      initialGameState.dynasty?.id ?? getDynastyByIndex(dynastyIndex).id;
+    const activeMissionIds = refillActiveMissions(
+      loaded.activeMissionIds,
+      completedMissionIds,
+      initialDynastyId,
+      3
+    );
+
+    return {
+      initialPersistence: {
+        bestYears: loaded.bestYears ?? 0,
+        lineage,
+        dynastyIndex: initialGameState.dynastyIndex ?? dynastyIndex,
+        dynastyYear: initialGameState.dynastyYear ?? dynastyYear,
+        activeReign: restoredReign ? loaded.activeReign : null,
+        activeMissionIds,
+        completedMissionIds,
+      },
+      initialGameState,
+    };
+  }, []);
+
+  const [persistence, setPersistence] = useState(bootData.initialPersistence);
+  const [gameState, setGameState] = useState(bootData.initialGameState);
+  const [screen, setScreen] = useState('title');
+  const [previewDirection, setPreviewDirection] = useState(null);
+  const [isLineageOpen, setIsLineageOpen] = useState(false);
+  const [isNewRecord, setIsNewRecord] = useState(false);
+  const [pulseKey, setPulseKey] = useState(0);
+  const [muted, setMuted] = useState(() => isMuted());
+  const [ceremonyDynasty, setCeremonyDynasty] = useState(null);
+  const [missionToast, setMissionToast] = useState(null);
+
+  const persistenceRef = useRef(persistence);
+  const gameStateRef = useRef(gameState);
+  const ceremonyTimerRef = useRef(null);
+  const missionToastTimerRef = useRef(null);
+
+  useEffect(() => {
+    persistenceRef.current = persistence;
+  }, [persistence]);
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
+
+  useEffect(() => {
+    return () => {
+      stopAmbience();
+      if (ceremonyTimerRef.current !== null) {
+        window.clearTimeout(ceremonyTimerRef.current);
+        ceremonyTimerRef.current = null;
+      }
+      if (missionToastTimerRef.current !== null) {
+        window.clearTimeout(missionToastTimerRef.current);
+        missionToastTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Preload portraits & key art so card swaps are instantaneous
+  useEffect(() => {
+    const urls = [
+      ...Object.values(CHARACTERS)
+        .map((c) => c.portraitImage)
+        .filter(Boolean),
+      `${import.meta.env.BASE_URL}images/ui/card-back.jpg`,
+      `${import.meta.env.BASE_URL}images/ui/death-edict.jpg`,
+    ];
+    for (const url of urls) {
+      const img = new Image();
+      img.src = url;
+    }
+  }, []);
+
+  const activeDynasty = useMemo(() => {
+    if (gameState.dynasty) return gameState.dynasty;
+    return getDynastyByIndex(gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0);
+  }, [gameState.dynasty, gameState.dynastyIndex, persistence.dynastyIndex]);
+
+  const activeCrises = useMemo(
+    () => (screen === 'playing' ? getActiveCrises(gameState.stats) : []),
+    [gameState.stats, screen]
+  );
+
+  const previewIndicators = useMemo(() => {
+    if (!previewDirection || !gameState.currentCard) return null;
+    const choice =
+      previewDirection === 'left'
+        ? gameState.currentCard.left
+        : gameState.currentCard.right;
+    return getImpactIndicators(choice?.effects, gameState.flags);
+  }, [previewDirection, gameState.currentCard, gameState.flags]);
+
+  const activeMissions = useMemo(() => {
+    const ids = Array.isArray(persistence.activeMissionIds)
+      ? persistence.activeMissionIds
+      : [];
+    return ids.map((id) => getMissionById(id)).filter(Boolean);
+  }, [persistence.activeMissionIds]);
+
+  const triggerDynastyCeremony = useCallback((dynasty) => {
+    if (!dynasty) return;
+    if (ceremonyTimerRef.current !== null) {
+      window.clearTimeout(ceremonyTimerRef.current);
+    }
+    setCeremonyDynasty(dynasty);
+    ceremonyTimerRef.current = window.setTimeout(() => {
+      setCeremonyDynasty(null);
+      ceremonyTimerRef.current = null;
+    }, CEREMONY_DURATION_MS);
+  }, []);
+
+  const triggerMissionToast = useCallback((mission) => {
+    if (!mission) return;
+    if (missionToastTimerRef.current !== null) {
+      window.clearTimeout(missionToastTimerRef.current);
+    }
+    setMissionToast(mission);
+    missionToastTimerRef.current = window.setTimeout(() => {
+      setMissionToast(null);
+      missionToastTimerRef.current = null;
+    }, MISSION_TOAST_DURATION_MS);
+  }, []);
+
+  const handleSelectDynasty = useCallback((idx) => {
+    const safeIndex = ((idx % DYNASTIES.length) + DYNASTIES.length) % DYNASTIES.length;
+    const chosenDynasty = getDynastyByIndex(safeIndex);
+    const current = persistenceRef.current;
+
+    const nextReign = createNewReign(current.lineage, {
+      dynastyIndex: safeIndex,
+      dynastyYear: 1,
+    });
+    const nextMissionIds = refillActiveMissions(
+      [],
+      current.completedMissionIds,
+      chosenDynasty.id,
+      3
+    );
+
+    const updatedPersistence = {
+      ...current,
+      dynastyIndex: safeIndex,
+      dynastyYear: 1,
+      activeReign: null,
+      activeMissionIds: nextMissionIds,
+    };
+
+    persistenceRef.current = updatedPersistence;
+    savePersistence(updatedPersistence);
+    setPersistence(updatedPersistence);
+
+    gameStateRef.current = nextReign;
+    setGameState(nextReign);
+    setPreviewDirection(null);
+    setIsNewRecord(false);
+    setPulseKey(0);
+
+    playDynastyChange(chosenDynasty.id);
+    setAmbienceDynasty(chosenDynasty.id);
+  }, []);
+
+  const handleStart = useCallback(() => {
+    const activeId =
+      gameStateRef.current?.dynasty?.id ??
+      getDynastyByIndex(persistenceRef.current.dynastyIndex ?? 0).id;
+    startAmbience(activeId);
+    playCoronation(activeId);
+    setPreviewDirection(null);
+    setIsNewRecord(false);
+    setPulseKey(0);
+    setScreen('playing');
+  }, []);
+
+  const handleNewReign = useCallback(() => {
+    const current = persistenceRef.current;
+    const dynastyIndex = current.dynastyIndex ?? 0;
+    const chosenDynasty = getDynastyByIndex(dynastyIndex);
+    const nextReign = createNewReign(current.lineage, {
+      dynastyIndex,
+      dynastyYear: 1,
+      skipMemoryCard: true,
+    });
+    const nextMissionIds = refillActiveMissions(
+      current.activeMissionIds,
+      current.completedMissionIds,
+      chosenDynasty.id,
+      3
+    );
+    const updatedPersistence = {
+      ...current,
+      dynastyYear: 1,
+      activeReign: null,
+      activeMissionIds: nextMissionIds,
+    };
+
+    persistenceRef.current = updatedPersistence;
+    savePersistence(updatedPersistence);
+    setPersistence(updatedPersistence);
+
+    gameStateRef.current = nextReign;
+    setGameState(nextReign);
+    startAmbience(chosenDynasty.id);
+    playCoronation(chosenDynasty.id);
+    setPreviewDirection(null);
+    setIsNewRecord(false);
+    setPulseKey(0);
+    setScreen('playing');
+  }, []);
+
+  const handleReturnToTitle = useCallback(() => {
+    playPaperHover();
+    setPreviewDirection(null);
+    setScreen('title');
+  }, []);
+
+  const handleChoose = useCallback(
+    (direction) => {
+      const prev = gameStateRef.current;
+      if (!prev || prev.status !== 'playing' || !prev.currentCard) {
+        return;
+      }
+
+      const prevCrises = getActiveCrises(prev.stats);
+      const prevDynastyId =
+        prev.dynasty?.id ?? getDynastyByIndex(prev.dynastyIndex ?? 0).id;
+
+      setPreviewDirection(null);
+      setPulseKey((k) => k + 1);
+      playCardCommit(direction, {
+        dynastyId: prevDynastyId,
+        hasCrisis: prevCrises.length > 0,
+      });
+
+      const next = applyChoice(prev, direction);
+      gameStateRef.current = next;
+      setGameState(next);
+
+      const current = persistenceRef.current;
+      const nextDynastyIndex =
+        Number.isInteger(next.dynastyIndex) ? next.dynastyIndex : current.dynastyIndex;
+      const nextDynastyYear =
+        Number.isFinite(next.dynastyYear) ? next.dynastyYear : current.dynastyYear;
+
+      const missionResult = evaluateMissions(
+        next,
+        current.activeMissionIds,
+        current.completedMissionIds
+      );
+
+      if (missionResult.newlyCompleted.length > 0) {
+        playMissionComplete();
+        triggerMissionToast(missionResult.newlyCompleted[0]);
+      }
+
+      if (next.status === 'dead' && prev.status === 'playing') {
+        playDeathGong();
+        setScreen('dead');
+
+        const yearsRuled = next.year;
+        const recordBroken = yearsRuled > current.bestYears;
+        const newEntry = {
+          reignNumber: next.emperor.reignNumber,
+          name: next.emperor.name,
+          dynasty: next.emperor.dynasty,
+          dynastyId: next.emperor.dynastyId ?? next.dynasty?.id ?? prevDynastyId,
+          eraName: next.emperor.eraName,
+          years: yearsRuled,
+          dynastyYear: nextDynastyYear,
+          deathKey: next.deathCause.key,
+          deathTitle: next.deathCause.title,
+        };
+        const updatedPersistence = {
+          bestYears: Math.max(current.bestYears, yearsRuled),
+          lineage: [newEntry, ...current.lineage].slice(0, 50),
+          dynastyIndex: nextDynastyIndex,
+          dynastyYear: nextDynastyYear,
+          activeReign: null,
+          activeMissionIds: missionResult.activeMissionIds,
+          completedMissionIds: missionResult.completedMissionIds,
+        };
+        persistenceRef.current = updatedPersistence;
+        savePersistence(updatedPersistence);
+        setPersistence(updatedPersistence);
+        setIsNewRecord(recordBroken);
+        return;
+      }
+
+      let nextLineage = current.lineage;
+      let nextBestYears = current.bestYears;
+      if (next.completedEmperor) {
+        nextLineage = [next.completedEmperor, ...current.lineage].slice(0, 50);
+        nextBestYears = Math.max(current.bestYears, next.completedEmperor.years ?? 0);
+      }
+
+      const updatedPersistence = {
+        bestYears: nextBestYears,
+        lineage: nextLineage,
+        dynastyIndex: nextDynastyIndex,
+        dynastyYear: nextDynastyYear,
+        activeReign: serializeReign(next),
+        activeMissionIds: missionResult.activeMissionIds,
+        completedMissionIds: missionResult.completedMissionIds,
+      };
+      persistenceRef.current = updatedPersistence;
+      savePersistence(updatedPersistence);
+      setPersistence(updatedPersistence);
+
+      if (next.dynastyChanged && next.dynasty) {
+        setAmbienceDynasty(next.dynasty.id);
+        playDynastyChange(next.dynasty.id);
+        triggerDynastyCeremony(next.dynasty);
+      } else {
+        const prevKeys = new Set(prevCrises.map((c) => c.key));
+        const nextCrises = getActiveCrises(next.stats);
+        const enteredNewCrisis = nextCrises.some((c) => !prevKeys.has(c.key));
+        if (enteredNewCrisis) {
+          playDangerDrum();
+        }
+      }
+    },
+    [triggerDynastyCeremony, triggerMissionToast]
+  );
+
+  const handleRestart = useCallback(() => {
+    const current = persistenceRef.current;
+    const interregnumYears = gameStateRef.current?.interregnumYears ?? 0;
+    const nextReign = createNewReign(current.lineage, {
+      dynastyIndex: current.dynastyIndex,
+      dynastyYear: current.dynastyYear,
+      interregnumYears,
+    });
+    const nextMissionIds = refillActiveMissions(
+      current.activeMissionIds,
+      current.completedMissionIds,
+      nextReign.dynasty.id,
+      3
+    );
+    const updatedPersistence = {
+      ...current,
+      dynastyIndex: nextReign.dynastyIndex,
+      dynastyYear: nextReign.dynastyYear,
+      activeReign: serializeReign(nextReign),
+      activeMissionIds: nextMissionIds,
+    };
+    persistenceRef.current = updatedPersistence;
+    savePersistence(updatedPersistence);
+    setPersistence(updatedPersistence);
+
+    startAmbience(nextReign.dynasty.id);
+    if (nextReign.dynastyChanged) {
+      setAmbienceDynasty(nextReign.dynasty.id);
+      playDynastyChange(nextReign.dynasty.id);
+      triggerDynastyCeremony(nextReign.dynasty);
+    } else {
+      playCoronation(nextReign.dynasty.id);
+    }
+
+    setPreviewDirection(null);
+    setIsNewRecord(false);
+    setPulseKey(0);
+    gameStateRef.current = nextReign;
+    setGameState(nextReign);
+    setScreen('playing');
+  }, [triggerDynastyCeremony]);
+
+  const handleOpenLineage = useCallback(() => {
+    playChronicleOpen();
+    setIsLineageOpen(true);
+  }, []);
+
+  const handleCloseLineage = useCallback(() => {
+    setIsLineageOpen(false);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = toggleMute();
+    setMuted(nextMuted);
+    if (!nextMuted) {
+      playPaperHover();
+    }
+  }, []);
+
+  const handlePreviewChange = useCallback((dir) => {
+    setPreviewDirection(dir);
+  }, []);
+
+  const dynastyYear = gameState.dynastyYear ?? persistence.dynastyYear ?? 1;
+  const dynastyProgressPct = Math.min(
+    100,
+    Math.max(1, (dynastyYear / DYNASTY_DURATION) * 100)
+  );
+
+  const currentMaxim = useMemo(() => {
+    const dynastyMaxim = activeDynasty?.maxim;
+    if (!dynastyMaxim) {
+      return MAXIMS[(gameState.year - 1) % MAXIMS.length];
+    }
+    const rotationalPool = [
+      dynastyMaxim,
+      dynastyMaxim,
+      ...MAXIMS.filter((m) => m !== dynastyMaxim),
+    ];
+    return rotationalPool[(gameState.year - 1) % rotationalPool.length];
+  }, [activeDynasty, gameState.year]);
+
+  const progressRatio =
+    persistence.bestYears > 0
+      ? Math.min(1, gameState.year / Math.max(persistence.bestYears, gameState.year))
+      : Math.min(1, gameState.year / 20);
+
+  return (
+    <div
+      className={`scroll-viewport screen--${screen}`}
+      data-dynasty={activeDynasty.id}
+      data-crisis-level={activeCrises.length > 0 ? 'active' : 'calm'}
+    >
+      {/* SVG organic ink-bleed & handmade paper filters */}
+      <InkFilters />
+
+      {/* Living full-viewport Shan Shui ink-wash canvas */}
+      <SumieCanvas
+        stats={gameState.stats}
+        screen={screen}
+        dynastyId={activeDynasty.id}
+      />
+
+      {/* Full-interface thematic Chinese crisis border & omens */}
+      <CrisisOverlay crises={activeCrises} />
+
+      {/* Subtle woodblock / silk brocade scroll mounting accents on widescreen monitors */}
+      <div className="scroll-edge scroll-edge--left" aria-hidden="true" />
+      <div className="scroll-edge scroll-edge--right" aria-hidden="true" />
+      <div className="scroll-brocade scroll-brocade--left" aria-hidden="true" />
+      <div className="scroll-brocade scroll-brocade--right" aria-hidden="true" />
+
+      {/* Non-blocking ceremonial dynasty transition banner */}
+      {ceremonyDynasty && (
+        <div
+          className="dynasty-ceremony-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="dynasty-ceremony-hanzi" aria-hidden="true">
+            {ceremonyDynasty.hanzi}
+          </span>
+          <div className="dynasty-ceremony-copy">
+            <span className="dynasty-ceremony-kicker">Novo Ciclo Celestial</span>
+            <strong className="dynasty-ceremony-title">
+              Dinastia {ceremonyDynasty.name}
+            </strong>
+            {ceremonyDynasty.eraSubtitle && (
+              <span className="dynasty-ceremony-subtitle">
+                {ceremonyDynasty.eraSubtitle}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Discreet calligraphic mission completion seal toast */}
+      {missionToast && (
+        <div
+          className="mission-toast"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="mission-toast-hanzi" aria-hidden="true">
+            {missionToast.hanzi}
+          </span>
+          <div className="mission-toast-copy">
+            <span className="mission-toast-kicker">Mandato Cumprido</span>
+            <strong className="mission-toast-title">{missionToast.title}</strong>
+          </div>
+        </div>
+      )}
+
+      {/* Discreet floating top-right audio toggle (available on all screens) */}
+      <button
+        type="button"
+        className="bell-toggle"
+        onClick={handleToggleMute}
+        aria-label={muted ? 'Ativar som' : 'Silenciar som'}
+        title={muted ? 'Ativar som' : 'Silenciar som'}
+      >
+        <BellIcon muted={muted} size={20} />
+      </button>
+
+      {screen === 'title' ? (
+        <TitleScreen
+          bestYears={persistence.bestYears}
+          totalReigns={persistence.lineage.length}
+          selectedDynastyIndex={
+            gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0
+          }
+          hasSavedReign={gameState.status === 'playing' && gameState.turn > 0}
+          onSelectDynasty={handleSelectDynasty}
+          onStart={handleStart}
+          onNewReign={handleNewReign}
+          onOpenLineage={handleOpenLineage}
+        />
+      ) : (
+        <div className="widescreen-shell">
+          {/* LEFT MARGIN FLANK — Tactile vertical woodblock cartouche, marginalia & Anais */}
+          <aside className="margin-flank margin-flank--left" aria-label="Identidade Imperial">
+            <div className="sovereign-cartouche">
+              <div className="sovereign-mark">
+                <span className="dynasty-calligraphy" aria-hidden="true">
+                  {gameState.emperor.dynastyHanzi}
+                </span>
+                <div className="sovereign-meta">
+                  <span className="sovereign-dynasty">
+                    Dinastia {gameState.emperor.dynasty}
+                  </span>
+                  <strong className="sovereign-name">{gameState.emperor.name}</strong>
+                  <span className="sovereign-era">Era “{gameState.emperor.eraName}”</span>
+                </div>
+              </div>
+
+              <div className="reign-divider" aria-hidden="true" />
+
+              <div className="reign-year-block" aria-label={`Ano ${gameState.year} do reinado`}>
+                <span className="reign-year-kicker">Ano do Reinado</span>
+                <strong className="reign-year-roman">{toRoman(gameState.year)}</strong>
+                <span className="reign-year-arabic">
+                  {gameState.year} {gameState.year === 1 ? 'ano' : 'anos'}
+                </span>
+              </div>
+
+              <div
+                className="dynasty-century-progress"
+                aria-label={`Ciclo da dinastia: ano ${dynastyYear} de ${DYNASTY_DURATION}`}
+              >
+                <div className="dynasty-century-meta">
+                  <span className="dynasty-century-label">
+                    Dinastia · Ano {dynastyYear} / {DYNASTY_DURATION}
+                  </span>
+                </div>
+                <div className="dynasty-century-track" aria-hidden="true">
+                  <div
+                    className="dynasty-century-fill"
+                    style={{ width: `${dynastyProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {screen === 'playing' && activeMissions.length > 0 && (
+              <div className="missions-ledger" aria-label="Mandatos Ativos">
+                <span className="marginalia-kicker">Mandatos</span>
+                {activeMissions.map((mission) => (
+                  <div key={mission.id} className="mission-item">
+                    <span className="mission-hanzi" aria-hidden="true">
+                      {mission.hanzi}
+                    </span>
+                    <div className="mission-meta">
+                      <span className="mission-title">{mission.title}</span>
+                      {typeof mission.progressText === 'function' && (
+                        <span className="mission-progress">
+                          {mission.progressText(gameState, activeCrises)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {gameState.flags.length > 0 && screen === 'playing' && (
+              <div className="marginalia-list" aria-label="Decretos ativos">
+                <span className="marginalia-kicker">Em Vigor</span>
+                {gameState.flags.map((flag) => {
+                  const hint = FLAG_EFFECTS[flag]?.shortHint;
+                  return (
+                    <div
+                      key={flag}
+                      className="marginalia-entry"
+                      title={hint || undefined}
+                    >
+                      <span className="marginalia-stamp">
+                        {FLAG_LABELS[flag] || flag}
+                      </span>
+                      {hint && (
+                        <span className="marginalia-hint">{hint}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flank-footer-actions">
+              <button
+                type="button"
+                className="ink-link flank-chronicle-link"
+                onClick={handleOpenLineage}
+              >
+                <ScrollIcon size={16} />
+                <span>
+                  Anais
+                  {persistence.lineage.length > 0
+                    ? ` (${persistence.lineage.length})`
+                    : ''}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="ink-link flank-home-link"
+                onClick={handleReturnToTitle}
+                title="Voltar à Tela Inicial"
+              >
+                <span className="home-hanzi" aria-hidden="true">天</span>
+                <span>Início</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* CENTER THEATER — Borderless Pillars + Audience Card / Editorial Edict */}
+          <main className="center-theater">
+            {screen === 'playing' && gameState.currentCard ? (
+              <>
+                <StatusBars
+                  stats={gameState.stats}
+                  previewIndicators={previewIndicators}
+                  lastDelta={gameState.lastDelta}
+                  pulseKey={pulseKey}
+                  crises={activeCrises}
+                />
+
+                <SwipeCard
+                  key={gameState.currentCard.id}
+                  card={gameState.currentCard}
+                  onChoose={handleChoose}
+                  onPreviewChange={handlePreviewChange}
+                  onHoverSound={playPaperHover}
+                />
+              </>
+            ) : (
+              <DeathScreen
+                emperor={gameState.emperor}
+                yearsRuled={gameState.year}
+                dynastyYear={dynastyYear}
+                deathCause={gameState.deathCause}
+                isNewRecord={isNewRecord}
+                onRestart={handleRestart}
+                onOpenLineage={handleOpenLineage}
+              />
+            )}
+          </main>
+
+          {/* RIGHT MARGIN FLANK — Vertical brush maxim & subtle reign progress brush line */}
+          <aside className="margin-flank margin-flank--right" aria-hidden="true">
+            <div className="vertical-maxim">{currentMaxim}</div>
+
+            <div className="timeline-brush">
+              <div className="timeline-track">
+                <div
+                  className="timeline-fill"
+                  style={{ height: `${Math.round(progressRatio * 100)}%` }}
+                />
+              </div>
+              {persistence.bestYears > 0 && (
+                <span className="timeline-record">
+                  Recorde {toRoman(persistence.bestYears)}
+                </span>
+              )}
+            </div>
+          </aside>
+
+          {/* COMPACT MOBILE FOOTER (only shown on < 980px viewports) */}
+          <footer className="compact-footer">
+            <div className="compact-sovereign">
+              <span className="compact-hanzi">{gameState.emperor.dynastyHanzi}</span>
+              <span className="compact-name">
+                {gameState.emperor.name} · Ano {toRoman(gameState.year)}
+              </span>
+            </div>
+            <div className="compact-footer-actions">
+              <button
+                type="button"
+                className="ink-link compact-home"
+                onClick={handleReturnToTitle}
+              >
+                <span className="home-hanzi" aria-hidden="true">天</span>
+                <span>Início</span>
+              </button>
+              <button
+                type="button"
+                className="ink-link compact-chronicle"
+                onClick={handleOpenLineage}
+              >
+                <ScrollIcon size={15} />
+                <span>Anais</span>
+              </button>
+            </div>
+          </footer>
+        </div>
+      )}
+
+      <LineageModal
+        isOpen={isLineageOpen}
+        onClose={handleCloseLineage}
+        bestYears={persistence.bestYears}
+        lineage={persistence.lineage}
+        currentDynasty={activeDynasty}
+        dynastyYear={dynastyYear}
+      />
+    </div>
+  );
+}
+
+export default App;
