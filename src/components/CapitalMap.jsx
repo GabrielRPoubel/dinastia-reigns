@@ -1,4 +1,5 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CAPITAL_BLUEPRINTS,
   CAPITAL_GROWTH_STAGES,
@@ -1028,6 +1029,18 @@ export function CapitalMap({
   compact = false,
 }) {
   const uid = useId().replace(/:/g, '');
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isExpanded) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isExpanded]);
   const bp = CAPITAL_BLUEPRINTS[dynastyId] || CAPITAL_BLUEPRINTS.han;
   const stage = getCapitalGrowthStage(dynastyYear);
 
@@ -1109,87 +1122,60 @@ export function CapitalMap({
   const gatePt = eventAnchors?.diplomacyGate || [180, 292];
   const harborShip = eventAnchors?.harborShip || waterways.harborPoint || { x: 84, y: 278, angle: -24 };
 
-  return (
-    <figure className={rootClass} aria-label={ariaLabel}>
-      <div className="capital-map-header">
-        <div className="capital-map-id">
-          <span className="capital-map-title">
-            {bp.name}
-            <span className="capital-map-hanzi" aria-hidden="true">
-              {bp.hanzi}
-            </span>
-          </span>
-          <span className="capital-map-stage">
-            {toRomanTier(tier)} · {stage.shortLabel}
-          </span>
-        </div>
-        <div
-          className="capital-growth-pips"
-          aria-hidden="true"
+  const renderMapSvg = (svgUid) => (
+    <svg
+      className="capital-map-svg"
+      viewBox="0 0 360 360"
+      role="img"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`map-paper-lin-${svgUid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={palette.paperTop} />
+          <stop offset="52%" stopColor={palette.paperMid} />
+          <stop offset="100%" stopColor={palette.paperBot} />
+        </linearGradient>
+        <radialGradient id={`map-paper-rad-${svgUid}`} cx="50%" cy="48%" r="72%">
+          <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.28" />
+          <stop offset="72%" stopColor={palette.paperMid} stopOpacity="0" />
+          <stop offset="100%" stopColor={palette.ink} stopOpacity="0.16" />
+        </radialGradient>
+        <radialGradient id={`map-fire-glow-${svgUid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#fff0a6" stopOpacity="0.95" />
+          <stop offset="40%" stopColor="#f37c21" stopOpacity="0.65" />
+          <stop offset="76%" stopColor="#b82318" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#b82318" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`map-comet-tail-${svgUid}`} cx="18%" cy="50%" r="82%">
+          <stop offset="0%" stopColor="#fff6cf" stopOpacity="0.95" />
+          <stop offset="40%" stopColor="#e6a944" stopOpacity="0.52" />
+          <stop offset="100%" stopColor="#e6a944" stopOpacity="0" />
+        </radialGradient>
+        <pattern
+          id={`map-grid-${svgUid}`}
+          width="24"
+          height="24"
+          patternUnits="userSpaceOnUse"
         >
-          {CAPITAL_GROWTH_STAGES.map((s) => (
-            <span
-              key={s.tier}
-              className={`capital-growth-pip${s.tier <= tier ? ' is-built' : ''}${s.tier === tier ? ' is-current' : ''}`}
-            />
-          ))}
-        </div>
-      </div>
+          <path
+            d="M 24 0 L 0 0 0 24"
+            fill="none"
+            stroke={palette.ink}
+            strokeWidth="0.45"
+            opacity="0.085"
+          />
+          <circle cx="0" cy="0" r="0.65" fill={palette.ink} opacity="0.12" />
+        </pattern>
+        <clipPath id={`map-clip-${svgUid}`}>
+          <rect x="0" y="0" width="360" height="360" />
+        </clipPath>
+      </defs>
 
-      <div className="capital-map-frame">
-        <svg
-          className="capital-map-svg"
-          viewBox="0 0 360 360"
-          role="img"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id={`map-paper-lin-${uid}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={palette.paperTop} />
-              <stop offset="52%" stopColor={palette.paperMid} />
-              <stop offset="100%" stopColor={palette.paperBot} />
-            </linearGradient>
-            <radialGradient id={`map-paper-rad-${uid}`} cx="50%" cy="48%" r="72%">
-              <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.28" />
-              <stop offset="72%" stopColor={palette.paperMid} stopOpacity="0" />
-              <stop offset="100%" stopColor={palette.ink} stopOpacity="0.16" />
-            </radialGradient>
-            <radialGradient id={`map-fire-glow-${uid}`} cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#fff0a6" stopOpacity="0.95" />
-              <stop offset="40%" stopColor="#f37c21" stopOpacity="0.65" />
-              <stop offset="76%" stopColor="#b82318" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#b82318" stopOpacity="0" />
-            </radialGradient>
-            <radialGradient id={`map-comet-tail-${uid}`} cx="18%" cy="50%" r="82%">
-              <stop offset="0%" stopColor="#fff6cf" stopOpacity="0.95" />
-              <stop offset="40%" stopColor="#e6a944" stopOpacity="0.52" />
-              <stop offset="100%" stopColor="#e6a944" stopOpacity="0" />
-            </radialGradient>
-            <pattern
-              id={`map-grid-${uid}`}
-              width="24"
-              height="24"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 24 0 L 0 0 0 24"
-                fill="none"
-                stroke={palette.ink}
-                strokeWidth="0.45"
-                opacity="0.085"
-              />
-              <circle cx="0" cy="0" r="0.65" fill={palette.ink} opacity="0.12" />
-            </pattern>
-            <clipPath id={`map-clip-${uid}`}>
-              <rect x="0" y="0" width="360" height="360" />
-            </clipPath>
-          </defs>
-
-          <g clipPath={`url(#map-clip-${uid})`}>
-            {/* 1. Aged Silk/Rice Paper Base + Survey Grid */}
-            <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-lin-${uid})`} />
-            <rect x="0" y="0" width="360" height="360" fill={`url(#map-grid-${uid})`} />
-            <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-rad-${uid})`} />
+      <g clipPath={`url(#map-clip-${svgUid})`}>
+        {/* 1. Aged Silk/Rice Paper Base + Survey Grid */}
+        <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-lin-${svgUid})`} />
+        <rect x="0" y="0" width="360" height="360" fill={`url(#map-grid-${svgUid})`} />
+        <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-rad-${svgUid})`} />
 
             {/* 2. Sumi-e Layered Mountain Washes */}
             <g className="map-mountains">
@@ -2003,7 +1989,7 @@ export function CapitalMap({
                   cx={firePt[0]}
                   cy={firePt[1]}
                   r="34"
-                  fill={`url(#map-fire-glow-${uid})`}
+                  fill={`url(#map-fire-glow-${svgUid})`}
                   className="map-fire-flicker"
                 />
                 <g transform={`translate(${firePt[0]}, ${firePt[1]})`}>
@@ -2083,7 +2069,7 @@ export function CapitalMap({
             {effects.comet && (
               <g transform="translate(44, 58) rotate(24)">
                 <g className="map-comet-streak">
-                  <ellipse cx="32" cy="0" rx="34" ry="5.5" fill={`url(#map-comet-tail-${uid})`} />
+                  <ellipse cx="32" cy="0" rx="34" ry="5.5" fill={`url(#map-comet-tail-${svgUid})`} />
                   <circle cx="0" cy="0" r="4.5" fill="#fff8d6" stroke="#e2a63b" strokeWidth="1" />
                 </g>
               </g>
@@ -2248,7 +2234,60 @@ export function CapitalMap({
             {renderFretCorner('br', palette.ink)}
           </g>
         </svg>
+  );
+
+  return (
+    <figure className={rootClass} aria-label={ariaLabel}>
+      <div className="capital-map-header">
+        <div className="capital-map-id">
+          <span className="capital-map-title">
+            {bp.name}
+            <span className="capital-map-hanzi" aria-hidden="true">
+              {bp.hanzi}
+            </span>
+          </span>
+          <span className="capital-map-stage">
+            {toRomanTier(tier)} · {stage.shortLabel}
+          </span>
+        </div>
+        <div
+          className="capital-growth-pips"
+          aria-hidden="true"
+        >
+          {CAPITAL_GROWTH_STAGES.map((s) => (
+            <span
+              key={s.tier}
+              className={`capital-growth-pip${s.tier <= tier ? ' is-built' : ''}${s.tier === tier ? ' is-current' : ''}`}
+            />
+          ))}
+        </div>
       </div>
+
+      <button
+        type="button"
+        className="capital-map-frame"
+        onClick={() => setIsExpanded(true)}
+        aria-label={`Ampliar ${ariaLabel}`}
+        title="Clique para ampliar o mapa"
+      >
+        {renderMapSvg(uid)}
+      </button>
+
+      {isExpanded && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="capital-map-lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            onClick={() => setIsExpanded(false)}
+          >
+            <div className="capital-map-lightbox-frame">
+              {renderMapSvg(`${uid}-zoom`)}
+            </div>
+          </div>,
+          document.body
+        )}
     </figure>
   );
 }
