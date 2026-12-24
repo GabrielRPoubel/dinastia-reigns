@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CHARACTERS } from './data/cards.js';
+import { CHARACTERS, getCharacterPortraitUrl } from './data/cards.js';
 import {
   DYNASTIES,
   DYNASTY_DURATION,
@@ -15,6 +15,7 @@ import {
   getActiveCrises,
   getImpactIndicators,
   loadPersistence,
+  normalizeUnlockedDynasties,
   rehydrateReign,
   savePersistence,
   serializeReign,
@@ -42,7 +43,8 @@ import { SwipeCard } from './components/SwipeCard.jsx';
 import { TitleScreen } from './components/TitleScreen.jsx';
 import { DeathScreen } from './components/DeathScreen.jsx';
 import { LineageModal } from './components/LineageModal.jsx';
-import { BellIcon, ScrollIcon } from './components/Icons.jsx';
+import { CapitalMap } from './components/CapitalMap.jsx';
+import { BellIcon } from './components/Icons.jsx';
 
 function toRoman(num) {
   const n = Math.max(1, Math.floor(num));
@@ -92,17 +94,36 @@ export function App() {
     const completedMissionIds = Array.isArray(loaded.completedMissionIds)
       ? loaded.completedMissionIds
       : [];
+    const seenEventIds = Array.isArray(loaded.seenEventIds) ? loaded.seenEventIds : [];
+    const unlockedDynastyIds = normalizeUnlockedDynasties(
+      loaded.unlockedDynastyIds,
+      lineage
+    );
 
     const restoredReign = rehydrateReign(loaded.activeReign);
+    const savedDynasty = getDynastyByIndex(dynastyIndex);
+    const effectiveDynastyIndex =
+      restoredReign || unlockedDynastyIds.includes(savedDynasty.id)
+        ? dynastyIndex
+        : 0;
+    const effectiveDynastyYear =
+      restoredReign || unlockedDynastyIds.includes(savedDynasty.id)
+        ? dynastyYear
+        : 1;
+
     const initialGameState =
       restoredReign ||
       createNewReign(lineage, {
-        dynastyIndex,
-        dynastyYear,
+        dynastyIndex: effectiveDynastyIndex,
+        dynastyYear: effectiveDynastyYear,
       });
 
     const initialDynastyId =
-      initialGameState.dynasty?.id ?? getDynastyByIndex(dynastyIndex).id;
+      initialGameState.dynasty?.id ?? getDynastyByIndex(effectiveDynastyIndex).id;
+    const mergedUnlockedDynastyIds = normalizeUnlockedDynasties(
+      [...unlockedDynastyIds, initialDynastyId],
+      lineage
+    );
     const activeMissionIds = refillActiveMissions(
       loaded.activeMissionIds,
       completedMissionIds,
@@ -114,11 +135,13 @@ export function App() {
       initialPersistence: {
         bestYears: loaded.bestYears ?? 0,
         lineage,
-        dynastyIndex: initialGameState.dynastyIndex ?? dynastyIndex,
-        dynastyYear: initialGameState.dynastyYear ?? dynastyYear,
+        dynastyIndex: initialGameState.dynastyIndex ?? effectiveDynastyIndex,
+        dynastyYear: initialGameState.dynastyYear ?? effectiveDynastyYear,
         activeReign: restoredReign ? loaded.activeReign : null,
         activeMissionIds,
         completedMissionIds,
+        seenEventIds,
+        unlockedDynastyIds: mergedUnlockedDynastyIds,
       },
       initialGameState,
     };
@@ -129,6 +152,7 @@ export function App() {
   const [screen, setScreen] = useState('title');
   const [previewDirection, setPreviewDirection] = useState(null);
   const [isLineageOpen, setIsLineageOpen] = useState(false);
+  const [isMobileLedgerOpen, setIsMobileLedgerOpen] = useState(false);
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [pulseKey, setPulseKey] = useState(0);
   const [muted, setMuted] = useState(() => isMuted());
@@ -182,6 +206,16 @@ export function App() {
     return getDynastyByIndex(gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0);
   }, [gameState.dynasty, gameState.dynastyIndex, persistence.dynastyIndex]);
 
+  // Preload dynasty-specific costumes whenever active dynasty changes
+  useEffect(() => {
+    const dynastyId = activeDynasty?.id;
+    if (!dynastyId || dynastyId === 'han') return;
+    for (const c of Object.values(CHARACTERS)) {
+      const img = new Image();
+      img.src = getCharacterPortraitUrl(c.id, dynastyId);
+    }
+  }, [activeDynasty?.id]);
+
   const activeCrises = useMemo(
     () => (screen === 'playing' ? getActiveCrises(gameState.stats) : []),
     [gameState.stats, screen]
@@ -231,6 +265,13 @@ export function App() {
     const safeIndex = ((idx % DYNASTIES.length) + DYNASTIES.length) % DYNASTIES.length;
     const chosenDynasty = getDynastyByIndex(safeIndex);
     const current = persistenceRef.current;
+    const unlocked = normalizeUnlockedDynasties(
+      current.unlockedDynastyIds,
+      current.lineage
+    );
+    if (!unlocked.includes(chosenDynasty.id)) {
+      return;
+    }
 
     const nextReign = createNewReign(current.lineage, {
       dynastyIndex: safeIndex,
@@ -249,6 +290,7 @@ export function App() {
       dynastyYear: 1,
       activeReign: null,
       activeMissionIds: nextMissionIds,
+      unlockedDynastyIds: unlocked,
     };
 
     persistenceRef.current = updatedPersistence;
@@ -313,9 +355,21 @@ export function App() {
     setScreen('playing');
   }, []);
 
+  useEffect(() => {
+    if (!isMobileLedgerOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsMobileLedgerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileLedgerOpen]);
+
   const handleReturnToTitle = useCallback(() => {
     playPaperHover();
     setPreviewDirection(null);
+    setIsMobileLedgerOpen(false);
     setScreen('title');
   }, []);
 
@@ -342,6 +396,15 @@ export function App() {
       setGameState(next);
 
       const current = persistenceRef.current;
+      const prevSeenEvents = Array.isArray(current.seenEventIds)
+        ? current.seenEventIds
+        : [];
+      const chosenEventId = prev.currentCard?.eventId;
+      const nextSeenEventIds =
+        chosenEventId && !prevSeenEvents.includes(chosenEventId)
+          ? [...prevSeenEvents, chosenEventId]
+          : prevSeenEvents;
+
       const nextDynastyIndex =
         Number.isInteger(next.dynastyIndex) ? next.dynastyIndex : current.dynastyIndex;
       const nextDynastyYear =
@@ -375,6 +438,10 @@ export function App() {
           deathKey: next.deathCause.key,
           deathTitle: next.deathCause.title,
         };
+        const nextUnlockedDynastyIds = normalizeUnlockedDynasties(
+          current.unlockedDynastyIds,
+          [newEntry, ...current.lineage]
+        );
         const updatedPersistence = {
           bestYears: Math.max(current.bestYears, yearsRuled),
           lineage: [newEntry, ...current.lineage].slice(0, 50),
@@ -383,6 +450,8 @@ export function App() {
           activeReign: null,
           activeMissionIds: missionResult.activeMissionIds,
           completedMissionIds: missionResult.completedMissionIds,
+          seenEventIds: nextSeenEventIds,
+          unlockedDynastyIds: nextUnlockedDynastyIds,
         };
         persistenceRef.current = updatedPersistence;
         savePersistence(updatedPersistence);
@@ -398,6 +467,13 @@ export function App() {
         nextBestYears = Math.max(current.bestYears, next.completedEmperor.years ?? 0);
       }
 
+      const nextUnlockedDynastyIds = normalizeUnlockedDynasties(
+        next.dynasty?.id
+          ? [...(current.unlockedDynastyIds || []), next.dynasty.id]
+          : current.unlockedDynastyIds,
+        nextLineage
+      );
+
       const updatedPersistence = {
         bestYears: nextBestYears,
         lineage: nextLineage,
@@ -406,6 +482,8 @@ export function App() {
         activeReign: serializeReign(next),
         activeMissionIds: missionResult.activeMissionIds,
         completedMissionIds: missionResult.completedMissionIds,
+        seenEventIds: nextSeenEventIds,
+        unlockedDynastyIds: nextUnlockedDynastyIds,
       };
       persistenceRef.current = updatedPersistence;
       savePersistence(updatedPersistence);
@@ -441,12 +519,17 @@ export function App() {
       nextReign.dynasty.id,
       3
     );
+    const nextUnlockedDynastyIds = normalizeUnlockedDynasties(
+      [...(current.unlockedDynastyIds || []), nextReign.dynasty.id],
+      current.lineage
+    );
     const updatedPersistence = {
       ...current,
       dynastyIndex: nextReign.dynastyIndex,
       dynastyYear: nextReign.dynastyYear,
       activeReign: serializeReign(nextReign),
       activeMissionIds: nextMissionIds,
+      unlockedDynastyIds: nextUnlockedDynastyIds,
     };
     persistenceRef.current = updatedPersistence;
     savePersistence(updatedPersistence);
@@ -598,6 +681,7 @@ export function App() {
           selectedDynastyIndex={
             gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0
           }
+          unlockedDynastyIds={persistence.unlockedDynastyIds}
           hasSavedReign={gameState.status === 'playing' && gameState.turn > 0}
           onSelectDynasty={handleSelectDynasty}
           onStart={handleStart}
@@ -671,6 +755,17 @@ export function App() {
               </div>
             )}
 
+            {screen === 'playing' && (
+              <CapitalMap
+                dynastyId={activeDynasty.id}
+                dynastyYear={dynastyYear}
+                stats={gameState.stats}
+                flags={gameState.flags}
+                activeCrises={activeCrises}
+                currentCard={gameState.currentCard}
+              />
+            )}
+
             {gameState.flags.length > 0 && screen === 'playing' && (
               <div className="marginalia-list" aria-label="Decretos ativos">
                 <span className="marginalia-kicker">Em Vigor</span>
@@ -697,25 +792,38 @@ export function App() {
             <div className="flank-footer-actions">
               <button
                 type="button"
-                className="ink-link flank-chronicle-link"
+                className="flank-tally flank-tally--chronicle"
                 onClick={handleOpenLineage}
+                aria-label={
+                  persistence.lineage.length > 0
+                    ? `Abrir Anais (${persistence.lineage.length} reinados)`
+                    : 'Abrir Anais da Crônica Imperial'
+                }
               >
-                <ScrollIcon size={16} />
-                <span>
-                  Anais
-                  {persistence.lineage.length > 0
-                    ? ` (${persistence.lineage.length})`
-                    : ''}
+                <span className="flank-tally-chop" aria-hidden="true">史</span>
+                <span className="flank-tally-body">
+                  <span className="flank-tally-label">Anais</span>
+                  <span className="flank-tally-sub">
+                    {persistence.lineage.length === 0
+                      ? 'Crônica Imperial'
+                      : `${persistence.lineage.length} ${persistence.lineage.length === 1 ? 'reinado' : 'reinados'}`}
+                  </span>
                 </span>
+                <span className="flank-tally-ornament" aria-hidden="true">卷</span>
               </button>
               <button
                 type="button"
-                className="ink-link flank-home-link"
+                className="flank-tally flank-tally--home"
                 onClick={handleReturnToTitle}
                 title="Voltar à Tela Inicial"
+                aria-label="Voltar ao Início — Salão do Trono"
               >
-                <span className="home-hanzi" aria-hidden="true">天</span>
-                <span>Início</span>
+                <span className="flank-tally-chop" aria-hidden="true">天</span>
+                <span className="flank-tally-body">
+                  <span className="flank-tally-label">Início</span>
+                  <span className="flank-tally-sub">Salão do Trono</span>
+                </span>
+                <span className="flank-tally-ornament" aria-hidden="true">門</span>
               </button>
             </div>
           </aside>
@@ -733,8 +841,9 @@ export function App() {
                 />
 
                 <SwipeCard
-                  key={gameState.currentCard.id}
+                  key={`${activeDynasty.id}-${gameState.currentCard.id}`}
                   card={gameState.currentCard}
+                  dynastyId={activeDynasty.id}
                   onChoose={handleChoose}
                   onPreviewChange={handlePreviewChange}
                   onHoverSound={playPaperHover}
@@ -774,31 +883,160 @@ export function App() {
 
           {/* COMPACT MOBILE FOOTER (only shown on < 980px viewports) */}
           <footer className="compact-footer">
-            <div className="compact-sovereign">
+            <button
+              type="button"
+              className="compact-sovereign compact-sovereign-btn"
+              onClick={() => {
+                playPaperHover();
+                setIsMobileLedgerOpen(true);
+              }}
+              aria-label="Abrir Mandatos e Decretos"
+            >
               <span className="compact-hanzi">{gameState.emperor.dynastyHanzi}</span>
               <span className="compact-name">
-                {gameState.emperor.name} · Ano {toRoman(gameState.year)}
+                {gameState.emperor.name} · {toRoman(gameState.year)}
               </span>
-            </div>
+            </button>
             <div className="compact-footer-actions">
               <button
                 type="button"
-                className="ink-link compact-home"
-                onClick={handleReturnToTitle}
+                className="ink-link compact-mandates-btn"
+                onClick={() => {
+                  playPaperHover();
+                  setIsMobileLedgerOpen(true);
+                }}
+                aria-expanded={isMobileLedgerOpen}
               >
-                <span className="home-hanzi" aria-hidden="true">天</span>
+                <span>Mandatos</span>
+                {gameState.flags.length > 0 && (
+                  <span className="compact-badge" aria-hidden="true">
+                    {gameState.flags.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="compact-tally compact-tally--home"
+                onClick={handleReturnToTitle}
+                aria-label="Voltar ao Início"
+              >
+                <span className="compact-tally-chop" aria-hidden="true">天</span>
                 <span>Início</span>
               </button>
               <button
                 type="button"
-                className="ink-link compact-chronicle"
+                className="compact-tally compact-tally--chronicle"
                 onClick={handleOpenLineage}
+                aria-label="Abrir Anais"
               >
-                <ScrollIcon size={15} />
+                <span className="compact-tally-chop" aria-hidden="true">史</span>
                 <span>Anais</span>
               </button>
             </div>
           </footer>
+
+          {isMobileLedgerOpen && (
+            <div
+              className="mobile-ledger-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mandatos e Decretos"
+              onClick={() => setIsMobileLedgerOpen(false)}
+            >
+              <div
+                className="mobile-ledger-sheet"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mobile-ledger-head">
+                  <div className="mobile-ledger-id">
+                    <span className="mobile-ledger-hanzi" aria-hidden="true">
+                      {gameState.emperor.dynastyHanzi}
+                    </span>
+                    <div>
+                      <span className="sovereign-dynasty">
+                        Dinastia {gameState.emperor.dynasty}
+                      </span>
+                      <strong className="mobile-ledger-name">
+                        {gameState.emperor.name} · Ano {toRoman(gameState.year)}
+                      </strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="handscroll-close"
+                    onClick={() => setIsMobileLedgerOpen(false)}
+                    aria-label="Fechar Mandatos e Decretos"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="dynasty-century-progress">
+                  <div className="dynasty-century-meta">
+                    <span className="dynasty-century-label">
+                      Dinastia · Ano {dynastyYear} / {DYNASTY_DURATION}
+                    </span>
+                  </div>
+                  <div className="dynasty-century-track" aria-hidden="true">
+                    <div
+                      className="dynasty-century-fill"
+                      style={{ width: `${dynastyProgressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {activeMissions.length > 0 && (
+                  <div className="missions-ledger mobile-ledger-section">
+                    <span className="marginalia-kicker">Mandatos Ativos</span>
+                    {activeMissions.map((mission) => (
+                      <div key={mission.id} className="mission-item">
+                        <span className="mission-hanzi" aria-hidden="true">
+                          {mission.hanzi}
+                        </span>
+                        <div className="mission-meta">
+                          <span className="mission-title">{mission.title}</span>
+                          {typeof mission.progressText === 'function' && (
+                            <span className="mission-progress">
+                              {mission.progressText(gameState, activeCrises)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <CapitalMap
+                  dynastyId={activeDynasty.id}
+                  dynastyYear={dynastyYear}
+                  stats={gameState.stats}
+                  flags={gameState.flags}
+                  activeCrises={activeCrises}
+                  currentCard={gameState.currentCard}
+                  compact
+                />
+
+                {gameState.flags.length > 0 && (
+                  <div className="marginalia-list mobile-ledger-section">
+                    <span className="marginalia-kicker">Decretos em Vigor</span>
+                    {gameState.flags.map((flag) => {
+                      const hint = FLAG_EFFECTS[flag]?.shortHint;
+                      return (
+                        <div key={flag} className="marginalia-entry">
+                          <span className="marginalia-stamp">
+                            {FLAG_LABELS[flag] || flag}
+                          </span>
+                          {hint && (
+                            <span className="marginalia-hint">{hint}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -809,6 +1047,7 @@ export function App() {
         lineage={persistence.lineage}
         currentDynasty={activeDynasty}
         dynastyYear={dynastyYear}
+        seenEventIds={persistence.seenEventIds}
       />
     </div>
   );

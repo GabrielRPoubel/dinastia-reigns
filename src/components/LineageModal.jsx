@@ -5,6 +5,7 @@ import {
   DYNASTY_DURATION,
   PILLARS,
 } from '../data/emperors.js';
+import { getDynastyEventCount } from '../data/decks/index.js';
 import { PillarIcon } from './Icons.jsx';
 
 function toRomanSimple(num) {
@@ -38,6 +39,7 @@ export function LineageModal({
   lineage = [],
   currentDynasty = DYNASTIES[0],
   dynastyYear = 1,
+  seenEventIds = [],
 }) {
   const galleryRef = useRef(null);
 
@@ -64,7 +66,12 @@ export function LineageModal({
   }, []);
 
   const unlockedDeathKeys = useMemo(
-    () => new Set(lineage.map((item) => item.deathKey).filter(Boolean)),
+    () =>
+      new Set(
+        lineage
+          .map((item) => item.deathKey)
+          .filter((key) => Boolean(key && DEATH_SCENARIOS[key]))
+      ),
     [lineage]
   );
 
@@ -76,6 +83,10 @@ export function LineageModal({
   const activeDynasty = currentDynasty ?? DYNASTIES[0];
   const safeYear = Number.isFinite(dynastyYear) ? Math.max(1, dynastyYear) : 1;
   const cyclePct = Math.min(100, Math.max(1, (safeYear / DYNASTY_DURATION) * 100));
+  const totalDynastyEvents = getDynastyEventCount(activeDynasty.id);
+  const seenInDynasty = Array.isArray(seenEventIds)
+    ? seenEventIds.filter((id) => typeof id === 'string' && id.startsWith(`${activeDynasty.id}_`)).length
+    : 0;
 
   return (
     <div
@@ -162,9 +173,16 @@ export function LineageModal({
             </div>
 
             <div className="dynasty-era-progress">
-              <span className="dynasty-era-counter">
-                Ano {safeYear} / {DYNASTY_DURATION}
-              </span>
+              <div className="dynasty-era-meta-row">
+                <span className="dynasty-era-counter">
+                  Ano {safeYear} / {DYNASTY_DURATION}
+                </span>
+                {totalDynastyEvents > 0 && (
+                  <span className="dynasty-era-events">
+                    Eventos · {Math.min(seenInDynasty, totalDynastyEvents)} / {totalDynastyEvents}
+                  </span>
+                )}
+              </div>
               <div className="dynasty-era-track" aria-hidden="true">
                 <div
                   className="dynasty-era-fill"
@@ -276,11 +294,11 @@ export function LineageModal({
             </div>
           </section>
 
-          {/* SECTION 3 — Códice dos Oito Destinos */}
-          <section className="codex-section" aria-label="Códice dos Oito Destinos">
+          {/* SECTION 3 — Códice dos Destinos */}
+          <section className="codex-section" aria-label="Códice dos Destinos">
             <div className="handscroll-section-head">
               <span className="handscroll-section-kicker">
-                Códice dos Oito Destinos
+                Códice dos Destinos
               </span>
               <span className="codex-counter">
                 {uniqueDeathCount} de {totalScenarios} revelados
@@ -294,18 +312,32 @@ export function LineageModal({
                 const extremeHint =
                   scenario.extreme === 'low' ? 'Colapso' : 'Excesso';
 
+                if (!isUnlocked) {
+                  return (
+                    <article
+                      key={scenario.key}
+                      className="codex-seal-card is-locked"
+                      aria-label="Destino não descoberto"
+                    >
+                      <span className="codex-seal-unknown" aria-hidden="true">
+                        ?
+                      </span>
+                    </article>
+                  );
+                }
+
                 return (
                   <article
                     key={scenario.key}
-                    className={`codex-seal-card ${isUnlocked ? 'is-unlocked' : 'is-locked'}`}
+                    className="codex-seal-card is-unlocked"
                   >
                     <div className="codex-seal-chop" aria-hidden="true">
-                      <span>{isUnlocked ? scenario.sealText : '？'}</span>
+                      <span>{scenario.sealText}</span>
                     </div>
 
                     <div className="codex-seal-meta">
                       <strong className="codex-seal-title">
-                        {isUnlocked ? scenario.title : 'Destino Oculto'}
+                        {scenario.title}
                       </strong>
                       <span className="codex-seal-pillar">
                         <PillarIcon id={scenario.pillar} size={13} />

@@ -8,6 +8,7 @@ import {
   DYNASTY_DURATION,
   FLAG_EFFECTS,
   generateEmperor,
+  getDeathScenariosFor,
   getDynastyByIndex,
   PILLAR_LIST,
 } from '../data/emperors.js';
@@ -166,23 +167,31 @@ export function getActiveCrises(stats = {}) {
   return active;
 }
 
-export function checkDeath(stats) {
+export function checkDeath(stats, rng = Math.random) {
   let worst = null;
   for (const pillar of PILLAR_LIST) {
     const val = stats[pillar];
     if (val <= 0) {
-      const scenario = DEATH_SCENARIOS[`${pillar}_low`];
       if (!worst || val < worst.value) {
-        worst = { value: val, scenario };
+        worst = { value: val, pillar, extreme: 'low' };
       }
     } else if (val >= 100) {
-      const scenario = DEATH_SCENARIOS[`${pillar}_high`];
       if (!worst || 100 - val < worst.value) {
-        worst = { value: 100 - val, scenario };
+        worst = { value: 100 - val, pillar, extreme: 'high' };
       }
     }
   }
-  return worst ? worst.scenario : null;
+  if (!worst) return null;
+
+  const candidates = getDeathScenariosFor(worst.pillar, worst.extreme);
+  if (candidates.length === 0) {
+    return DEATH_SCENARIOS[`${worst.pillar}_${worst.extreme}`] ?? null;
+  }
+  const idx = Math.min(
+    candidates.length - 1,
+    Math.max(0, Math.floor(rng() * candidates.length))
+  );
+  return candidates[idx];
 }
 
 function isCardAllowedForDynasty(card, dynastyId) {
@@ -257,7 +266,7 @@ export function drawNextCard(state, rng = Math.random) {
   });
 
   const nonRecent = baseEligible.filter((card) => !state.recentCardIds.includes(card.id));
-  const pool =
+  const poolBase =
     nonRecent.length > 0
       ? nonRecent
       : baseEligible.length > 0
@@ -265,6 +274,15 @@ export function drawNextCard(state, rng = Math.random) {
         : CARDS.filter(
             (card) => !card.isFollowUpOnly && isCardAllowedForDynasty(card, activeDynastyId)
           );
+
+  // When a multi-stage event is already queued, prefer standalone court cards in the gap
+  let pool = poolBase;
+  if (updatedQueue.length > 0) {
+    const standalone = poolBase.filter((card) => !card.eventId && !card.left?.queueCard && !card.right?.queueCard);
+    if (standalone.length > 0) {
+      pool = standalone;
+    }
+  }
 
   const selected = weightedRandomPick(pool, state.stats, activeDynastyId, rng);
 
@@ -458,7 +476,7 @@ export function applyChoice(state, direction, rng = Math.random) {
   const hadCriticalCrisis =
     Boolean(state.hadCriticalCrisis) || getActiveCrises(nextStats).length > 0;
 
-  const deathCause = checkDeath(nextStats);
+  const deathCause = checkDeath(nextStats, rng);
   if (deathCause) {
     const interregnumYears = INTERREGNUM_MIN + Math.floor(rng() * INTERREGNUM_SPAN);
     return {
@@ -689,6 +707,32 @@ export function rehydrateReign(snapshot) {
   };
 }
 
+const VALID_DYNASTY_IDS = new Set(DYNASTIES.map((d) => d.id));
+
+export function normalizeUnlockedDynasties(unlockedIds = [], lineage = []) {
+  const firstId = DYNASTIES[0].id;
+  const result = new Set([firstId]);
+
+  if (Array.isArray(unlockedIds)) {
+    for (const id of unlockedIds) {
+      if (typeof id === 'string' && VALID_DYNASTY_IDS.has(id)) {
+        result.add(id);
+      }
+    }
+  }
+
+  if (Array.isArray(lineage)) {
+    for (const entry of lineage) {
+      const id = entry?.dynastyId;
+      if (typeof id === 'string' && VALID_DYNASTY_IDS.has(id)) {
+        result.add(id);
+      }
+    }
+  }
+
+  return Array.from(result);
+}
+
 export function loadPersistence() {
   const defaults = {
     bestYears: 0,
@@ -698,6 +742,8 @@ export function loadPersistence() {
     activeReign: null,
     activeMissionIds: [],
     completedMissionIds: [],
+    seenEventIds: [],
+    unlockedDynastyIds: [DYNASTIES[0].id],
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
@@ -709,9 +755,10 @@ export function loadPersistence() {
     if (!parsed || typeof parsed !== 'object') {
       return defaults;
     }
+    const lineage = Array.isArray(parsed.lineage) ? parsed.lineage : [];
     return {
       bestYears: Number.isFinite(parsed.bestYears) ? parsed.bestYears : 0,
-      lineage: Array.isArray(parsed.lineage) ? parsed.lineage : [],
+      lineage,
       dynastyIndex: normalizeDynastyIndex(parsed.dynastyIndex ?? 0),
       dynastyYear: normalizeDynastyYear(parsed.dynastyYear ?? 1),
       activeReign: parsed.activeReign && typeof parsed.activeReign === 'object' ? parsed.activeReign : null,
@@ -721,6 +768,10 @@ export function loadPersistence() {
       completedMissionIds: Array.isArray(parsed.completedMissionIds)
         ? parsed.completedMissionIds.filter((id) => typeof id === 'string')
         : [],
+      seenEventIds: Array.isArray(parsed.seenEventIds)
+        ? uniqueStrings(parsed.seenEventIds.filter((id) => typeof id === 'string'))
+        : [],
+      unlockedDynastyIds: normalizeUnlockedDynasties(parsed.unlockedDynastyIds, lineage),
     };
   } catch {
     return defaults;
@@ -732,14 +783,19 @@ export function savePersistence(data = {}) {
     if (typeof window === 'undefined' || !window.localStorage) {
       return;
     }
+    const lineage = Array.isArray(data.lineage) ? data.lineage : [];
     const payload = {
       bestYears: Number.isFinite(data.bestYears) ? data.bestYears : 0,
-      lineage: Array.isArray(data.lineage) ? data.lineage : [],
+      lineage,
       dynastyIndex: normalizeDynastyIndex(data.dynastyIndex ?? 0),
       dynastyYear: normalizeDynastyYear(data.dynastyYear ?? 1),
       activeReign: data.activeReign ?? null,
       activeMissionIds: Array.isArray(data.activeMissionIds) ? data.activeMissionIds : [],
       completedMissionIds: Array.isArray(data.completedMissionIds) ? data.completedMissionIds : [],
+      seenEventIds: Array.isArray(data.seenEventIds)
+        ? uniqueStrings(data.seenEventIds.filter((id) => typeof id === 'string'))
+        : [],
+      unlockedDynastyIds: normalizeUnlockedDynasties(data.unlockedDynastyIds, lineage),
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {

@@ -903,7 +903,7 @@ function drawSunHalo(ctx, width, height, px, py, time, theme, mood) {
   }
 }
 
-function drawInkCloudsAndLightning(ctx, width, height, px, py, time, mood, lightningState, reducedMotion) {
+function drawInkCloudsAndLightning(ctx, width, height, px, py, time, mood, lightningState) {
   const stormIntensity = clamp01(mood.ceuLow * 1.05 + mood.deadFactor * 0.44);
   if (stormIntensity <= 0.01) return;
 
@@ -949,7 +949,7 @@ function drawInkCloudsAndLightning(ctx, width, height, px, py, time, mood, light
   }
 
   // Rare faint organic ink-lightning fork flickering in upper storm clouds when ceu_low is active
-  if (!reducedMotion && mood.ceuLow > 0.12 && lightningState.flash > 0.01) {
+  if (mood.ceuLow > 0.12 && lightningState.flash > 0.01) {
     const f = lightningState.flash * mood.ceuLow;
     const pts = lightningState.mainPoints;
     const branch = lightningState.branchPoints;
@@ -2088,14 +2088,10 @@ function computeTargetMood(state) {
 export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
   const canvasRef = useRef(null);
   const stateRef = useRef({ stats, screen, dynastyId });
-  const drawStaticRef = useRef(null);
 
   // Sync latest React props into ref inside useEffect without tearing down the canvas loop
   useEffect(() => {
     stateRef.current = { stats, screen, dynastyId };
-    if (drawStaticRef.current) {
-      drawStaticRef.current();
-    }
   }, [stats, screen, dynastyId]);
 
   useEffect(() => {
@@ -2129,9 +2125,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       branchPoints: [],
     };
 
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let reducedMotion = motionQuery.matches;
-
     let width = 0;
     let height = 0;
     let rafId = null;
@@ -2150,7 +2143,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
     const currentTheme = cloneTheme(initialTheme);
 
     function spawnInkBurst(detail) {
-      if (reducedMotion) return;
       const dir = detail?.direction === 'left' ? -1 : detail?.direction === 'right' ? 1 : 0;
       const vw = Math.max(1, width || window.innerWidth || 1);
       const vh = Math.max(1, height || window.innerHeight || 1);
@@ -2199,10 +2191,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      if (reducedMotion) {
-        drawStatic();
-      }
     }
 
     function paintScene(time) {
@@ -2223,8 +2211,7 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
         py,
         time,
         mood,
-        lightningState,
-        reducedMotion
+        lightningState
       );
 
       // 4. Sacred golden incense columns drifting upward (ceu_high)
@@ -2478,18 +2465,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       }
     }
 
-    function drawStatic() {
-      const target = computeTargetMood(stateRef.current);
-      Object.assign(mood, target);
-      const targetTheme = DYNASTY_THEMES[stateRef.current.dynastyId] || DYNASTY_THEMES.han;
-      easeTheme(currentTheme, targetTheme, 1);
-      px = 0;
-      py = 0;
-      inkBursts.length = 0;
-      lightningState.flash = 0;
-      paintScene(0.8);
-    }
-
     function tick(ts) {
       if (lastTs === 0) lastTs = ts;
       const dt = Math.min((ts - lastTs) / 1000, 0.05);
@@ -2527,7 +2502,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
 
     function startLoop() {
       if (rafId !== null) return;
-      drawStaticRef.current = null;
       lastTs = 0;
       rafId = window.requestAnimationFrame(tick);
     }
@@ -2540,7 +2514,6 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
     }
 
     function handleMouseMove(e) {
-      if (reducedMotion) return;
       const vw = window.innerWidth || 1;
       const vh = window.innerHeight || 1;
       targetPx = (e.clientX / vw - 0.5) * 2;
@@ -2556,39 +2529,20 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       spawnInkBurst(e?.detail);
     }
 
-    function handleMotionChange(e) {
-      reducedMotion = e.matches;
-      if (reducedMotion) {
-        stopLoop();
-        drawStaticRef.current = drawStatic;
-        drawStatic();
-      } else {
-        startLoop();
-      }
-    }
-
     resize();
     window.addEventListener('resize', resize);
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
     document.addEventListener('mouseleave', handleMouseLeave);
     window.addEventListener('sumie:ink-burst', handleInkBurst);
-    motionQuery.addEventListener('change', handleMotionChange);
 
-    if (reducedMotion) {
-      drawStaticRef.current = drawStatic;
-      drawStatic();
-    } else {
-      startLoop();
-    }
+    startLoop();
 
     return () => {
       stopLoop();
-      drawStaticRef.current = null;
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('sumie:ink-burst', handleInkBurst);
-      motionQuery.removeEventListener('change', handleMotionChange);
     };
   }, []);
 

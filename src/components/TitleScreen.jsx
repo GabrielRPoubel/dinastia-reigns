@@ -1,14 +1,13 @@
 import {
   DYNASTIES,
-  DYNASTY_DURATION,
   getDynastyByIndex,
 } from '../data/emperors.js';
 import { ScrollFlourish, ScrollIcon } from './Icons.jsx';
 
 export function TitleScreen({
-  bestYears = 0,
   totalReigns = 0,
   selectedDynastyIndex = 0,
+  unlockedDynastyIds = [DYNASTIES[0].id],
   hasSavedReign = false,
   onSelectDynasty,
   onStart,
@@ -16,6 +15,12 @@ export function TitleScreen({
   onOpenLineage,
 }) {
   const active = getDynastyByIndex(selectedDynastyIndex);
+  const unlockedSet = new Set(
+    Array.isArray(unlockedDynastyIds) && unlockedDynastyIds.length > 0
+      ? unlockedDynastyIds
+      : [DYNASTIES[0].id]
+  );
+  unlockedSet.add(DYNASTIES[0].id);
 
   return (
     <section className="title-stage" aria-labelledby="title-heading">
@@ -27,7 +32,7 @@ export function TitleScreen({
       </div>
 
       <h1 id="title-heading" className="title-heading">
-        MANDATO DO CÉU
+        MANDATO DOS CÉUS
       </h1>
 
       <ScrollFlourish className="title-flourish" />
@@ -38,6 +43,7 @@ export function TitleScreen({
         aria-label="Escolher Dinastia"
       >
         {DYNASTIES.map((dynasty, idx) => {
+          const isUnlocked = unlockedSet.has(dynasty.id);
           const isSelected = dynasty.id === active.id;
           return (
             <button
@@ -45,7 +51,11 @@ export function TitleScreen({
               type="button"
               role="radio"
               aria-checked={isSelected}
-              className={`dynasty-seal-btn${isSelected ? ' is-selected' : ''}`}
+              aria-disabled={!isUnlocked}
+              disabled={!isUnlocked}
+              className={`dynasty-seal-btn${isSelected ? ' is-selected' : ''}${
+                !isUnlocked ? ' is-locked' : ''
+              }`}
               style={
                 dynasty.swatch
                   ? {
@@ -55,8 +65,22 @@ export function TitleScreen({
                     }
                   : undefined
               }
-              onClick={() => onSelectDynasty?.(idx)}
+              title={
+                !isUnlocked
+                  ? `Alcance a Dinastia ${dynasty.name} no jogo para desbloquear`
+                  : `Dinastia ${dynasty.name}`
+              }
+              onClick={() => {
+                if (isUnlocked) {
+                  onSelectDynasty?.(idx);
+                }
+              }}
             >
+              {!isUnlocked && (
+                <span className="dynasty-seal-lock" aria-hidden="true">
+                  封
+                </span>
+              )}
               <span className="dynasty-seal-hanzi" aria-hidden="true">
                 {dynasty.hanzi}
               </span>
@@ -67,7 +91,7 @@ export function TitleScreen({
       </div>
 
       <p className="dynasty-seal-subtitle">
-        Dinastia {active.name} · {active.eraSubtitle} · Ciclo de {DYNASTY_DURATION} Anos
+        Dinastia {active.name} · {active.eraSubtitle}
       </p>
 
       <button type="button" className="seal-cta" onClick={onStart}>
@@ -86,9 +110,6 @@ export function TitleScreen({
 
       {totalReigns > 0 && (
         <footer className="title-record">
-          <span>
-            Maior Reinado · {bestYears} {bestYears === 1 ? 'ano' : 'anos'}
-          </span>
           <button
             type="button"
             className="ink-link"

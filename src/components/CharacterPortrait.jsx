@@ -1,11 +1,22 @@
 import { useState } from 'react';
+import { getCharacterPortraitUrl } from '../data/cards.js';
 
-export function CharacterPortrait({ character }) {
-  const { portraitType, portraitImage, robeColor, trimColor, accentColor, hanzi, name } =
+export function CharacterPortrait({ character, dynastyId = 'han' }) {
+  const { id, portraitType, portraitImage, robeColor, trimColor, accentColor, hanzi, name } =
     character;
-  const [failedSrc, setFailedSrc] = useState(null);
+  const [failedUrls, setFailedUrls] = useState([]);
 
-  const showImage = Boolean(portraitImage) && failedSrc !== portraitImage;
+  const dynastyUrl = id ? getCharacterPortraitUrl(id, dynastyId) : portraitImage;
+  const candidates = [];
+  if (dynastyUrl) candidates.push(dynastyUrl);
+  if (portraitImage && portraitImage !== dynastyUrl) candidates.push(portraitImage);
+
+  const activeSrc = candidates.find((url) => !failedUrls.includes(url)) || null;
+
+  const handleImageError = () => {
+    if (!activeSrc) return;
+    setFailedUrls((prev) => (prev.includes(activeSrc) ? prev : [...prev, activeSrc]));
+  };
 
   return (
     <div
@@ -18,15 +29,16 @@ export function CharacterPortrait({ character }) {
       <div className="portrait-silk-mat">
         <div className="portrait-miter">
           <div className="portrait-window">
-            {showImage ? (
+            {activeSrc ? (
               <img
-                src={portraitImage}
+                key={activeSrc}
+                src={activeSrc}
                 alt={name}
                 className="portrait-img"
                 loading="eager"
                 decoding="async"
                 draggable={false}
-                onError={() => setFailedSrc(portraitImage)}
+                onError={handleImageError}
               />
             ) : (
               <svg

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHARACTERS } from '../data/cards.js';
 import { CharacterPortrait } from './CharacterPortrait.jsx';
-import { BrushArrow, BrushStrokeBg, ScrollFlourish } from './Icons.jsx';
+import { BrushArrow, BrushStrokeBg } from './Icons.jsx';
 
 const COMMIT_THRESHOLD = 95;
+const MOBILE_COMMIT_THRESHOLD = 64;
 const PREVIEW_THRESHOLD = 22;
 const MAX_DRAG = 210;
 const MAX_TILT_DEG = 5;
@@ -11,11 +12,25 @@ const LEAN_X = 24;
 const LEAN_DEG = 4;
 const REST_TILT = { rx: 0, ry: 0, sx: 50, sy: 48, active: false };
 
-export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
+function getCommitThreshold() {
+  if (typeof window !== 'undefined' && window.innerWidth <= 520) {
+    return MOBILE_COMMIT_THRESHOLD;
+  }
+  return COMMIT_THRESHOLD;
+}
+
+export function SwipeCard({
+  card,
+  dynastyId = 'han',
+  onChoose,
+  onPreviewChange,
+  onHoverSound,
+}) {
   const character = CHARACTERS[card.characterId] || CHARACTERS.chanceler;
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [exitDirection, setExitDirection] = useState(null);
+  const [exitOrigin, setExitOrigin] = useState({ x: 0, y: 0, rot: 0 });
   const [hoveredSide, setHoveredSide] = useState(null);
   const [tilt, setTilt] = useState(REST_TILT);
 
@@ -77,10 +92,29 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
   }, [emitPreview, isDragging]);
 
   const triggerChoice = useCallback(
-    (direction) => {
+    (direction, dragOverride = null) => {
       if (isAnimatingOutRef.current) return;
       isAnimatingOutRef.current = true;
       lastHoverSoundSideRef.current = null;
+
+      let originX = 0;
+      let originY = 0;
+      let originRot = 0;
+      if (typeof dragOverride === 'number') {
+        originX = Math.max(-MAX_DRAG, Math.min(MAX_DRAG, dragOverride));
+        originY = -4 + Math.abs(originX) * 0.04;
+        originRot = originX * 0.055;
+      } else if (hoveredSide === 'left') {
+        originX = -LEAN_X;
+        originY = 2;
+        originRot = -LEAN_DEG;
+      } else if (hoveredSide === 'right') {
+        originX = LEAN_X;
+        originY = 2;
+        originRot = LEAN_DEG;
+      }
+
+      setExitOrigin({ x: originX, y: originY, rot: originRot });
       setHoveredSide(null);
       setTilt(REST_TILT);
       setExitDirection(direction);
@@ -98,9 +132,9 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
 
       exitTimerRef.current = window.setTimeout(() => {
         onChoose(direction);
-      }, 240);
+      }, 660);
     },
-    [emitPreview, onChoose]
+    [emitPreview, hoveredSide, onChoose]
   );
 
   // Keyboard shortcuts (ArrowLeft / A, ArrowRight / D)
@@ -205,10 +239,11 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
         // Ignore if pointer capture was already released
       }
 
-      if (dx <= -COMMIT_THRESHOLD) {
-        triggerChoice('left');
-      } else if (dx >= COMMIT_THRESHOLD) {
-        triggerChoice('right');
+      const threshold = getCommitThreshold();
+      if (dx <= -threshold) {
+        triggerChoice('left', dx);
+      } else if (dx >= threshold) {
+        triggerChoice('right', dx);
       } else {
         setDragOffset(0);
         emitPreview(null);
@@ -237,18 +272,12 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
   let lift = 0;
 
   if (exitDirection === 'left') {
-    visualX = -460;
-    visualY = 22;
-    visualRotateZ = -18;
     sheenX = 12;
-    sheenY = 32;
+    sheenY = 30;
     lift = 1;
   } else if (exitDirection === 'right') {
-    visualX = 460;
-    visualY = 22;
-    visualRotateZ = 18;
     sheenX = 88;
-    sheenY = 32;
+    sheenY = 30;
     lift = 1;
   } else if (isDragging) {
     const dragNorm = dragOffset / MAX_DRAG;
@@ -287,11 +316,12 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
     }
   }
 
+  const commitThreshold = getCommitThreshold();
   const commitProgress = dragDirection
     ? Math.min(
         1,
         (Math.abs(dragOffset) - PREVIEW_THRESHOLD) /
-          (COMMIT_THRESHOLD - PREVIEW_THRESHOLD)
+          Math.max(1, commitThreshold - PREVIEW_THRESHOLD)
       )
     : hoveredSide
       ? 0.85
@@ -303,9 +333,9 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
 
   const cardClasses = [
     'swipe-card',
-    'card-enter',
+    exitDirection ? '' : 'card-enter',
     isDragging ? 'is-dragging' : '',
-    exitDirection ? 'is-exiting' : '',
+    exitDirection ? `is-exiting is-exiting--${exitDirection}` : '',
     !isDragging && !exitDirection && hoveredSide === 'left' ? 'is-leaning-left' : '',
     !isDragging && !exitDirection && hoveredSide === 'right' ? 'is-leaning-right' : '',
   ]
@@ -318,28 +348,83 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
 
   return (
     <div className="audience-stage">
-      {/* Illuminated Chinese manuscript petition speech */}
+      {/* Imperial unfurling petition scroll (奏摺) */}
       <div className="prompt-scroll">
-        <div className="prompt-manuscript">
-          <span className="prompt-quote prompt-quote--open" aria-hidden="true">
-            「
-          </span>
-          <p className="prompt-text">
-            {firstChar && <span className="prompt-dropcap">{firstChar}</span>}
-            {restPrompt}
-          </p>
-          <span className="prompt-quote prompt-quote--close" aria-hidden="true">
-            」
-          </span>
+        <div className="petition-scroll-vessel">
+          <div className="petition-roller petition-roller--left" aria-hidden="true" />
+          <div className="petition-parchment">
+            {card.eventTitle && (
+              <div className="event-chronicle-tag" aria-label={`Evento: ${card.eventTitle}`}>
+                <span className="event-chronicle-ornament" aria-hidden="true">✦</span>
+                <span>{card.eventTitle}</span>
+              </div>
+            )}
+            <span className="petition-watermark" aria-hidden="true">
+              {character.hanzi}
+            </span>
+            <div className="prompt-manuscript">
+              <span className="prompt-quote prompt-quote--open" aria-hidden="true">
+                「
+              </span>
+              <p className="prompt-text">
+                {firstChar && <span className="prompt-dropcap">{firstChar}</span>}
+                {restPrompt}
+              </p>
+              <span className="prompt-quote prompt-quote--close" aria-hidden="true">
+                」
+              </span>
+            </div>
+          </div>
+          <div className="petition-roller petition-roller--right" aria-hidden="true" />
         </div>
-        <ScrollFlourish className="prompt-flourish" />
       </div>
 
       {/* Grand central Gongbi portrait card */}
       <div className="card-center-column">
-        <div className="card-stack">
+        <div className={`card-stack${exitDirection ? ' is-wind-exiting' : ''}`}>
           <div className="card-back card-back--2" aria-hidden="true" />
           <div className="card-back card-back--1" aria-hidden="true" />
+
+          {exitDirection && (
+            <div
+              className={`wind-gust-layer wind-gust-layer--${exitDirection}`}
+              aria-hidden="true"
+            >
+              <svg
+                className="wind-gust-svg"
+                viewBox="0 0 560 420"
+                fill="none"
+                preserveAspectRatio="none"
+              >
+                <path
+                  className="wind-ribbon wind-ribbon--1"
+                  d="M28 214 C132 198, 240 226, 360 202 C438 186, 494 196, 546 184"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  className="wind-ribbon wind-ribbon--2"
+                  d="M16 258 C130 272, 248 242, 372 254 C446 262, 498 246, 548 238"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
+                <path
+                  className="wind-ribbon wind-ribbon--3"
+                  d="M68 172 C178 164, 278 182, 392 162 C452 152, 502 156, 542 146"
+                  stroke="currentColor"
+                  strokeWidth="1.0"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span className="wind-mote wind-mote--1" />
+              <span className="wind-mote wind-mote--2" />
+              <span className="wind-mote wind-mote--3" />
+              <span className="wind-mote wind-mote--4" />
+              <span className="wind-mote wind-mote--5" />
+            </div>
+          )}
 
           <article
             className={cardClasses}
@@ -347,7 +432,15 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
               '--sheen-x': `${sheenX.toFixed(1)}%`,
               '--sheen-y': `${sheenY.toFixed(1)}%`,
               '--lift': lift.toFixed(3),
-              transform: `perspective(950px) translate3d(${visualX}px, ${visualY}px, 0) rotate(${visualRotateZ}deg) rotateX(${visualRotateX}deg) rotateY(${visualRotateY}deg)`,
+              ...(exitDirection
+                ? {
+                    '--exit-x': `${exitOrigin.x.toFixed(1)}px`,
+                    '--exit-y': `${exitOrigin.y.toFixed(1)}px`,
+                    '--exit-rot': `${exitOrigin.rot.toFixed(2)}deg`,
+                  }
+                : {
+                    transform: `perspective(950px) translate3d(${visualX}px, ${visualY}px, 0) rotate(${visualRotateZ}deg) rotateX(${visualRotateX}deg) rotateY(${visualRotateY}deg)`,
+                  }),
             }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -396,7 +489,7 @@ export function SwipeCard({ card, onChoose, onPreviewChange, onHoverSound }) {
             </div>
 
             <div className="card-body">
-              <CharacterPortrait character={character} />
+              <CharacterPortrait character={character} dynastyId={dynastyId} />
 
               <div className="character-meta">
                 <span className="character-role">{character.role}</span>
