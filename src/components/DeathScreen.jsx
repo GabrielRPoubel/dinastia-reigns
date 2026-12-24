@@ -45,32 +45,38 @@ export function DeathScreen({
       className={`edict-stage${isDynastyFall ? ' edict-stage--fall' : ''}`}
       aria-labelledby="edict-title"
     >
-      <div className="edict-visual">
-        <img
-          src={`${import.meta.env.BASE_URL}images/ui/death-edict.jpg`}
-          alt="Selo imperial de jade rachado"
-          className="edict-img"
-          draggable={false}
-        />
-        <div className={`edict-seal${isDynastyFall ? ' edict-seal--fall' : ''}`} aria-hidden="true">
-          <span>{deathCause.sealText}</span>
+      {/* Left Column — Imperial Obituary & Cracked Jade Seal */}
+      <div className="edict-obituary-col">
+        <div className="edict-obituary-head">
+          <div className="edict-visual">
+            <img
+              src={`${import.meta.env.BASE_URL}images/ui/death-edict.jpg`}
+              alt="Selo imperial de jade rachado"
+              className="edict-img"
+              draggable={false}
+            />
+            <div className={`edict-seal${isDynastyFall ? ' edict-seal--fall' : ''}`} aria-hidden="true">
+              <span>{deathCause.sealText}</span>
+            </div>
+          </div>
+
+          <div className="edict-head-copy">
+            <p className={`edict-kicker${isDynastyFall ? ' edict-kicker--fall' : ''}`}>
+              {defeatLabel}
+            </p>
+            <p className="edict-dynasty-meta">
+              Dinastia {emperor.dynasty} ({emperor.dynastyHanzi})
+              {hasDynastyYear ? ` · Ano ${dynastyYear}` : ''}
+            </p>
+            <h2 id="edict-title" className="edict-title">
+              {deathCause.title}
+            </h2>
+            <p className="edict-subtitle">{deathCause.subtitle}</p>
+          </div>
         </div>
-      </div>
-
-      <div className="edict-editorial">
-        <p className={`edict-kicker${isDynastyFall ? ' edict-kicker--fall' : ''}`}>
-          {defeatLabel} · Dinastia {emperor.dynasty} ({emperor.dynastyHanzi})
-          {hasDynastyYear ? ` · Ano ${dynastyYear}` : ''}
-        </p>
-
-        <h2 id="edict-title" className="edict-title">
-          {deathCause.title}
-        </h2>
-
-        <p className="edict-subtitle">{deathCause.subtitle}</p>
 
         <div className="edict-pillar-line">
-          <PillarIcon id={deathCause.pillar} size={18} />
+          <PillarIcon id={deathCause.pillar} size={16} />
           <span>
             {pillarMeta?.label} em {deathCause.extreme === 'low' ? 'colapso' : 'excesso'}
           </span>
@@ -106,7 +112,10 @@ export function DeathScreen({
             </strong>
           </div>
         </div>
+      </div>
 
+      {/* Right Column — Succession Ceremony or Dynasty Fall Game Over */}
+      <div className="edict-succession-col">
         {isDynastyFall ? (
           <div className="dynasty-fall-notice" role="alert">
             <p>

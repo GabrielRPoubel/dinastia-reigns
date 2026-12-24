@@ -2726,7 +2726,11 @@ button:focus-visible {
   gap: 12px;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.margin-flank--right::-webkit-scrollbar {
+  display: none;
 }
 
 .margin-flank--right::before {
@@ -4045,21 +4049,64 @@ button:focus-visible {
    ========================================================================== */
 .edict-stage {
   width: 100%;
-  max-width: 880px;
+  max-width: 1020px;
   display: grid;
-  grid-template-columns: minmax(175px, 0.72fr) 1.28fr;
-  gap: 24px;
-  align-items: start;
-  padding: 10px 8px 24px;
-  margin: 0 auto;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.08fr);
+  gap: 28px;
+  align-items: center;
+  padding: 8px 10px;
+  margin: auto;
   animation: ink-fade-in 0.65s ease-out;
+}
+
+.edict-obituary-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.edict-obituary-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.edict-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.edict-dynasty-meta {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-sepia);
+  opacity: 0.85;
+}
+
+.edict-succession-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 26px;
+  border-left: 1px solid var(--ink-faint);
 }
 
 .edict-visual {
   position: relative;
-  width: 100%;
-  max-width: 240px;
-  margin: 4px auto 0;
+  width: 118px;
+  flex-shrink: 0;
   aspect-ratio: 4 / 3;
 }
 
@@ -4085,23 +4132,23 @@ button:focus-visible {
 
 .edict-seal {
   position: absolute;
-  right: 8px;
+  right: -2px;
   bottom: -6px;
-  width: 70px;
-  height: 70px;
+  width: 48px;
+  height: 48px;
   border-radius: 3px;
   background: linear-gradient(160deg, var(--seal-bright) 0%, var(--seal-base) 54%, var(--seal-deep) 100%);
   color: #fcf7ec;
   font-family: var(--font-brush);
-  font-size: 1.9rem;
+  font-size: 1.32rem;
   display: flex;
   align-items: center;
   justify-content: center;
   transform: rotate(-6deg);
   border: 1.5px solid var(--seal-border);
   box-shadow:
-    inset 0 0 0 2.5px rgba(252, 247, 236, 0.34),
-    0 10px 24px var(--seal-shadow);
+    inset 0 0 0 2px rgba(252, 247, 236, 0.34),
+    0 8px 18px var(--seal-shadow);
   filter: url(#ink-bleed-seal);
   animation: seal-stamp 0.48s cubic-bezier(0.2, 0.9, 0.3, 1.16);
 }
@@ -7841,15 +7888,46 @@ button:focus-visible {
   }
 }
 
-/* Desktop DeathScreen scrolling safety + Heirlooms + Whispers + Tactical Encounter */
+/* Desktop DeathScreen 2-column diptych — zero scrollbars */
 @media (min-width: 981px) {
+  .scroll-viewport.screen--dead .widescreen-shell {
+    grid-template-columns: 210px minmax(0, 1fr) 88px;
+    gap: 14px;
+    padding: 16px 26px;
+  }
+
   .scroll-viewport.screen--dead .center-theater {
+    height: 100%;
     max-height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 8px 10px 28px;
-    scrollbar-width: thin;
-    justify-content: flex-start;
+    overflow: hidden;
+    padding: 6px 8px;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 740px) and (min-width: 981px) {
+  .edict-stage {
+    gap: 20px;
+  }
+
+  .edict-visual {
+    width: 96px;
+  }
+
+  .edict-seal {
+    width: 40px;
+    height: 40px;
+    font-size: 1.12rem;
+  }
+
+  .edict-description {
+    font-size: 0.82rem;
+    line-height: 1.38;
+  }
+
+  .heir-card,
+  .vow-chip {
+    padding: 6px 7px;
   }
 }
 
@@ -7942,11 +8020,22 @@ button:focus-visible {
 @media (max-width: 980px) {
   .edict-stage {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 16px;
     padding: 10px 4px 28px;
   }
 
+  .edict-succession-col {
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: none;
+    border-top: 1px solid var(--ink-faint);
+  }
+
+  .edict-obituary-head {
+    align-items: flex-start;
+  }
+
   .edict-visual {
-    max-width: 190px;
+    width: 104px;
   }
 }
