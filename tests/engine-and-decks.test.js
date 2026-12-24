@@ -250,3 +250,181 @@ test('storyDirector season, dynasty act, epithet, and chronicle summary helpers 
   });
   assert.ok(typeof summary === 'string' && summary.length > 0);
 });
+
+test('hidden heir archetype modifiers, custom name, and relics apply cleanly', async () => {
+  await loadAllDynastyDecks();
+  const { HEIR_ARCHETYPES } = await import('../src/data/gameplaySystems.js');
+  const { computeEffectiveEffects, invokeRelic, isCardFogged } = await import(
+    '../src/engine/gameEngine.js'
+  );
+
+  const reign = createNewReign(
+    [],
+    {
+      dynastyIndex: 0,
+      dynastyYear: 1,
+      customName: '  Imperador Mingyuan  ',
+      heirArchetypeId: 'fronteira',
+      vowId: 'vow_longevidade',
+      relics: ['selo_anistia', 'cofre_seda', 'mapa_estrelas'],
+    },
+    fixedRng
+  );
+
+  assert.equal(reign.emperor.name, 'Imperador Mingyuan');
+  assert.equal(reign.heirArchetypeId, 'fronteira');
+  assert.equal(reign.stats.exercito, 54);
+  assert.equal(reign.stats.tesouro, 47);
+  assert.equal(reign.reignVow.id, 'vow_longevidade');
+  assert.ok(HEIR_ARCHETYPES.fronteira.hiddenModifiers.exercito.negativeMultiplier < 1);
+
+  const effNormal = computeEffectiveEffects({ exercito: -10 }, [], { heirArchetypeId: 'fronteira' });
+  assert.equal(effNormal.exercito, -8);
+
+  const withAmnesty = invokeRelic(reign, 'selo_anistia', fixedRng);
+  assert.equal(withAmnesty.activeRelicBuffs.amnestyNext, true);
+  assert.ok(!withAmnesty.relics.includes('selo_anistia'));
+  const shielded = computeEffectiveEffects({ povo: -15, ceu: -10, exercito: -10 }, [], {
+    activeRelicBuffs: withAmnesty.activeRelicBuffs,
+  });
+  assert.equal(shielded.povo, 0);
+  assert.equal(shielded.ceu, 0);
+  assert.equal(shielded.exercito, -10);
+
+  const withSilk = invokeRelic(withAmnesty, 'cofre_seda', fixedRng);
+  assert.equal(withSilk.stats.tesouro, 61);
+  assert.equal(withSilk.activeRelicBuffs.silkShieldNext, true);
+
+  const hostileState = { ...withSilk, activeConspiracy: { advisorId: 'eunuco', turnsLeft: 3 } };
+  assert.equal(isCardFogged(hostileState), true);
+  const withStarMap = invokeRelic(hostileState, 'mapa_estrelas', fixedRng);
+  assert.equal(withStarMap.activeRelicBuffs.starMapTurns, 3);
+  assert.equal(isCardFogged(withStarMap), false);
+});
+
+test('espada_imperial, court audience, and timed pacts work end-to-end', async () => {
+  await loadAllDynastyDecks();
+  const { invokeRelic, performCourtAudience, addTimedPact } = await import(
+    '../src/engine/gameEngine.js'
+  );
+
+  const base = createNewReign(
+    [],
+    { dynastyIndex: 0, dynastyYear: 10, relics: ['espada_imperial'] },
+    fixedRng
+  );
+  const conspiring = {
+    ...base,
+    courtLoyalty: { ...base.courtLoyalty, eunuco: -3, mercador: 2 },
+    activeConspiracy: { advisorId: 'eunuco', turnsLeft: 3 },
+  };
+
+  // Sword dismisses card and crushes conspiracy at -4 ceu
+  const slashed = invokeRelic(conspiring, 'espada_imperial', fixedRng);
+  assert.equal(slashed.activeConspiracy, null);
+  assert.equal(slashed.stats.ceu, 46);
+
+  // Audience appease clears hostile loyalty and triggers cooldown
+  const appeased = performCourtAudience(conspiring, 'eunuco', 'acalmar');
+  assert.equal(appeased.courtLoyalty.eunuco, -1);
+  assert.equal(appeased.activeConspiracy, null);
+  assert.equal(appeased.audienceCooldown, 6);
+
+  // While on cooldown, second audience is ignored
+  const blocked = performCourtAudience(appeased, 'mercador', 'favor');
+  assert.equal(blocked, appeased);
+
+  // Favor grants bonus when off cooldown and loyalty >= 2
+  const favored = performCourtAudience({ ...appeased, audienceCooldown: 0 }, 'mercador', 'favor');
+  assert.equal(favored.stats.tesouro, appeased.stats.tesouro + 10);
+  assert.equal(favored.courtLoyalty.mercador, 1);
+
+  // Timed pact drains stat on choice and decrements turnsLeft
+  const withPact = addTimedPact(base, 'emprestimo_prata');
+  const next = applyChoice(
+    {
+      ...withPact,
+      currentCard: { ...withPact.currentCard, left: { label: 'Ok', effects: {} } },
+    },
+    'left',
+    fixedRng
+  );
+  assert.equal(next.stats.tesouro, 48);
+  assert.equal(next.timedPacts[0].turnsLeft, 4);
+});
+
+test('two-tier defeat distinguishes dynasty fall Game Over from normal death/deposition', async () => {
+  await loadAllDynastyDecks();
+  const base = createNewReign([], { dynastyIndex: 0, dynastyYear: 50 }, fixedRng);
+
+  // Multi-pillar simultaneous collapse triggers Dynasty Fall (Game Over)
+  const doubleDoom = {
+    ...base,
+    stats: { ceu: 2, povo: 2, exercito: 50, tesouro: 50 },
+    currentCard: {
+      ...base.currentCard,
+      left: { label: 'Colapso', effects: { ceu: -10, povo: -10 } },
+    },
+  };
+  const fell = applyChoice(doubleDoom, 'left', fixedRng);
+  assert.equal(fell.status, 'dead');
+  assert.equal(fell.deathCause.isDynastyFall, true);
+  assert.equal(fell.deathCause.deathType, 'queda_dinastia');
+
+  // Third short reign in a row escalates even a normal death into Dynasty Fall
+  const shortRun = {
+    ...base,
+    year: 3,
+    consecutiveShortReigns: 2,
+    stats: { ceu: 50, povo: 50, exercito: 2, tesouro: 50 },
+    currentCard: {
+      ...base.currentCard,
+      left: { label: 'Cair', effects: { exercito: -10 } },
+    },
+  };
+  const shortEnded = applyChoice(shortRun, 'left', fixedRng);
+  assert.equal(shortEnded.status, 'dead');
+  assert.equal(shortEnded.deathCause.isDynastyFall, true);
+  assert.equal(shortEnded.deathCause.deathType, 'queda_dinastia');
+});
+
+test('Era Trial triggers, progresses across 4 stages, and rewards a relic on victory', async () => {
+  await loadAllDynastyDecks();
+  const reign = createNewReign(
+    [],
+    { dynastyIndex: 0, dynastyYear: 74, vowId: 'vow_provacao' },
+    fixedRng
+  );
+  // Advance past turn 4 so trial threshold fires
+  let s = { ...reign, turn: 4 };
+  s = applyChoice(
+    {
+      ...s,
+      currentCard: { ...s.currentCard, right: { label: 'Avançar', effects: {} } },
+    },
+    'right',
+    fixedRng
+  );
+  assert.ok(s.activeTrial, 'Trial should trigger at dynasty year >= 75');
+  assert.equal(s.currentCard.isTrialCard, true);
+
+  // Play all 4 stages choosing the strong response to guarantee victory
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(s.currentCard.isTrialCard, true);
+    s = applyChoice(s, 'right', fixedRng);
+  }
+  assert.equal(s.activeTrial, null);
+  assert.equal(s.lastTrialResult.won, true);
+  assert.ok(s.completedTrials.includes('trial_seca'));
+  assert.ok(s.relics.includes('selo_anistia'));
+  assert.equal(s.reignVow.completed, true);
+
+  // Serialize/rehydrate preserves new gameplay state fields cleanly
+  const snap = serializeReign(s);
+  const restored = rehydrateReign(snap);
+  assert.ok(restored);
+  assert.deepEqual(restored.completedTrials, s.completedTrials);
+  assert.deepEqual(restored.relics, s.relics);
+  assert.equal(restored.reignVow.id, 'vow_provacao');
+  assert.equal(restored.reignVow.completed, true);
+});

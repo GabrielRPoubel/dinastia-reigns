@@ -634,10 +634,85 @@ export const DEATH_SCENARIOS = {
   },
 };
 
+export const DYNASTY_FALL_KEYS = new Set([
+  'ceu_low',
+  'ceu_high_3',
+  'povo_low',
+  'povo_high_4',
+  'exercito_low',
+  'exercito_high_5',
+  'tesouro_low_5',
+  'tesouro_high_5',
+]);
+
+export const DEPOSITION_KEYS = new Set([
+  'ceu_low_2',
+  'ceu_low_5',
+  'ceu_high_2',
+  'ceu_high_5',
+  'povo_low_2',
+  'povo_low_4',
+  'povo_high_2',
+  'povo_high_3',
+  'exercito_low_3',
+  'exercito_high',
+  'exercito_high_2',
+  'exercito_high_4',
+  'tesouro_low_2',
+  'tesouro_low_4',
+  'tesouro_high_3',
+  'tesouro_high_4',
+]);
+
+export function getDeathType(scenario) {
+  if (!scenario) return 'morte';
+  if (scenario.deathType) return scenario.deathType;
+  if (scenario.isDynastyFall || DYNASTY_FALL_KEYS.has(scenario.key)) {
+    return 'queda_dinastia';
+  }
+  if (DEPOSITION_KEYS.has(scenario.key)) {
+    return 'deposicao';
+  }
+  return 'morte';
+}
+
+export const DYNASTY_FALL_CONSPIRACY = {
+  key: 'queda_conspiracao',
+  pillar: 'exercito',
+  extreme: 'high',
+  deathType: 'queda_dinastia',
+  isDynastyFall: true,
+  title: 'A Queda da Linhagem',
+  subtitle: 'Conspiradores da corte extinguiram a dinastia',
+  description:
+    'Ignorados por tempo demais, os conspiradores abriram os portões interiores ao amanhecer. Todos os príncipes foram detidos, os selos de jade partidos e a dinastia apagada do trono. Um novo ciclo precisará recomeçar do Ano I.',
+  sealText: '亡朝',
+};
+
+export const DYNASTY_FALL_COLLAPSE = {
+  key: 'queda_colapso',
+  pillar: 'ceu',
+  extreme: 'low',
+  deathType: 'queda_dinastia',
+  isDynastyFall: true,
+  title: 'O Colapso Total da Dinastia',
+  subtitle: 'O império ruiu em múltiplas frentes',
+  description:
+    'Quando dois pilares do reino desmoronam no mesmo instante, nenhum edito salva o trono. Com a corte dividida e as províncias em chamas, a casa imperial foi varrida da história. Recomece a dinastia do Ano I.',
+  sealText: '朝亡',
+};
+
 export function getDeathScenariosFor(pillar, extreme) {
-  return Object.values(DEATH_SCENARIOS).filter(
-    (scenario) => scenario.pillar === pillar && scenario.extreme === extreme
-  );
+  return Object.values(DEATH_SCENARIOS)
+    .filter((scenario) => scenario.pillar === pillar && scenario.extreme === extreme)
+    .map((scenario) => {
+      const deathType = getDeathType(scenario);
+      return {
+        ...scenario,
+        deathType,
+        isDynastyFall: deathType === 'queda_dinastia',
+      };
+    });
 }
 
 export function getDynastyByIndex(index = 0) {
@@ -647,7 +722,12 @@ export function getDynastyByIndex(index = 0) {
   return DYNASTIES[normalized];
 }
 
-export function generateEmperor(reignNumber, dynastyIndex = 0, previousEmperor = null) {
+export function generateEmperor(
+  reignNumber,
+  dynastyIndex = 0,
+  previousEmperor = null,
+  customName = ''
+) {
   const hasNumericDynasty = typeof dynastyIndex === 'number' && Number.isFinite(dynastyIndex);
   const resolvedDynastyIndex = hasNumericDynasty ? dynastyIndex : 0;
   const resolvedPrevious = hasNumericDynasty ? previousEmperor : dynastyIndex;
@@ -660,10 +740,12 @@ export function generateEmperor(reignNumber, dynastyIndex = 0, previousEmperor =
   const safeReign = Math.max(1, Math.floor(Number.isFinite(reignNumber) ? reignNumber : 1));
   const chosen = candidates[(safeReign - 1) % candidates.length] || EMPEROR_TITLES[0];
   const dynasty = getDynastyByIndex(resolvedDynastyIndex);
+  const cleanedName = typeof customName === 'string' ? customName.trim().slice(0, 32) : '';
+  const finalName = cleanedName || chosen.title;
 
   return {
-    name: chosen.title,
-    title: `${chosen.title} de ${dynasty.name}`,
+    name: finalName,
+    title: `${finalName} de ${dynasty.name}`,
     dynasty: dynasty.name,
     dynastyId: dynasty.id,
     dynastyHanzi: dynasty.hanzi,

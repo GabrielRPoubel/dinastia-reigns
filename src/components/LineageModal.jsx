@@ -42,6 +42,7 @@ export function LineageModal({
   dynastyYear = 1,
   seenEventIds = [],
   diplomacyLog = {},
+  goldenAgeDynasties = [],
 }) {
   const galleryRef = useRef(null);
 
@@ -159,16 +160,21 @@ export function LineageModal({
             <div className="dynasty-era-nodes">
               {DYNASTIES.map((dynasty) => {
                 const isCurrent = dynasty.id === activeDynasty.id;
+                const isGolden = Array.isArray(goldenAgeDynasties) && goldenAgeDynasties.includes(dynasty.id);
                 return (
                   <div
                     key={dynasty.id}
-                    className={`dynasty-era-node${isCurrent ? ' is-current' : ''}`}
+                    className={`dynasty-era-node${isCurrent ? ' is-current' : ''}${isGolden ? ' is-golden' : ''}`}
                     aria-current={isCurrent ? 'step' : undefined}
+                    title={isGolden ? `Era Dourada alcançada na Dinastia ${dynasty.name}` : undefined}
                   >
                     <span className="dynasty-era-hanzi" aria-hidden="true">
                       {dynasty.hanzi}
                     </span>
-                    <span className="dynasty-era-name">{dynasty.name}</span>
+                    <span className="dynasty-era-name">
+                      {dynasty.name}
+                      {isGolden ? ' ★' : ''}
+                    </span>
                   </div>
                 );
               })}

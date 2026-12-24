@@ -7,6 +7,7 @@ export function StatusBars({
   lastDelta = null,
   pulseKey = 0,
   crises = [],
+  isFogged = false,
 }) {
   const activeCrises = Array.isArray(crises) ? crises : [];
 
@@ -50,8 +51,12 @@ export function StatusBars({
 
             {/* Floating impact dot when hovering or dragging a choice */}
             <div className="pillar-dot-slot" aria-hidden="true">
-              {(indicator === 'small' || indicator === 'large') && (
-                <span className={`pillar-dot pillar-dot--${indicator}`} />
+              {isFogged && (indicator === 'small' || indicator === 'large') ? (
+                <span className="pillar-dot pillar-dot--fog">?</span>
+              ) : (
+                (indicator === 'small' || indicator === 'large') && (
+                  <span className={`pillar-dot pillar-dot--${indicator}`} />
+                )
               )}
             </div>
 

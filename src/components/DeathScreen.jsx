@@ -1,4 +1,6 @@
-import { PILLARS } from '../data/emperors.js';
+import { useMemo, useState } from 'react';
+import { getDeathType, PILLARS } from '../data/emperors.js';
+import { pickHeirCandidates, pickReignVows } from '../data/gameplaySystems.js';
 import { PillarIcon, ScrollIcon } from './Icons.jsx';
 
 export function DeathScreen({
@@ -7,14 +9,42 @@ export function DeathScreen({
   dynastyYear,
   deathCause,
   isNewRecord,
+  suggestedSuccessorName = '',
   onRestart,
+  onDynastyReset,
   onOpenLineage,
 }) {
   const pillarMeta = PILLARS[deathCause.pillar];
   const hasDynastyYear = Number.isFinite(dynastyYear) && dynastyYear > 0;
+  const deathType = getDeathType(deathCause);
+  const isDynastyFall = Boolean(deathCause.isDynastyFall) || deathType === 'queda_dinastia';
+
+  const heirCandidates = useMemo(() => pickHeirCandidates(), []);
+  const vowCandidates = useMemo(() => pickReignVows(), []);
+
+  const [selectedHeirId, setSelectedHeirId] = useState(heirCandidates[0]?.id ?? null);
+  const [selectedVowId, setSelectedVowId] = useState(vowCandidates[0]?.id ?? null);
+  const [customName, setCustomName] = useState(suggestedSuccessorName || '');
+
+  const defeatLabel = isDynastyFall
+    ? 'QUEDA DA DINASTIA · FIM DE JOGO'
+    : deathType === 'deposicao'
+      ? 'DEPOSIÇÃO DO SOBERANO'
+      : 'MORTE DO SOBERANO';
+
+  const handleConfirmSuccession = () => {
+    onRestart?.({
+      customName: customName.trim(),
+      heirArchetypeId: selectedHeirId,
+      vowId: selectedVowId,
+    });
+  };
 
   return (
-    <section className="edict-stage" aria-labelledby="edict-title">
+    <section
+      className={`edict-stage${isDynastyFall ? ' edict-stage--fall' : ''}`}
+      aria-labelledby="edict-title"
+    >
       <div className="edict-visual">
         <img
           src={`${import.meta.env.BASE_URL}images/ui/death-edict.jpg`}
@@ -22,14 +52,14 @@ export function DeathScreen({
           className="edict-img"
           draggable={false}
         />
-        <div className="edict-seal" aria-hidden="true">
+        <div className={`edict-seal${isDynastyFall ? ' edict-seal--fall' : ''}`} aria-hidden="true">
           <span>{deathCause.sealText}</span>
         </div>
       </div>
 
       <div className="edict-editorial">
-        <p className="edict-kicker">
-          Fim do Reinado · Dinastia {emperor.dynasty} ({emperor.dynastyHanzi})
+        <p className={`edict-kicker${isDynastyFall ? ' edict-kicker--fall' : ''}`}>
+          {defeatLabel} · Dinastia {emperor.dynasty} ({emperor.dynastyHanzi})
           {hasDynastyYear ? ` · Ano ${dynastyYear}` : ''}
         </p>
 
@@ -71,15 +101,101 @@ export function DeathScreen({
           </div>
         </div>
 
-        <div className="edict-actions">
-          <button type="button" className="seal-cta" onClick={onRestart}>
-            Coroar Sucessor
-          </button>
-          <button type="button" className="ink-link" onClick={onOpenLineage}>
-            <ScrollIcon size={16} />
-            <span>Abrir Anais</span>
-          </button>
-        </div>
+        {isDynastyFall ? (
+          <div className="dynasty-fall-notice" role="alert">
+            <p>
+              A Casa de <strong>{emperor.dynasty}</strong> foi removida do poder. A dinastia
+              deverá recomeçar do <strong>Ano I</strong>.
+            </p>
+            <div className="edict-actions">
+              <button
+                type="button"
+                className="seal-cta seal-cta--fall"
+                onClick={onDynastyReset}
+              >
+                Recomeçar Dinastia (Ano I)
+              </button>
+              <button type="button" className="ink-link" onClick={onOpenLineage}>
+                <ScrollIcon size={16} />
+                <span>Abrir Anais</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="succession-panel">
+            <label className="successor-name-field">
+              <span className="succession-label">Nome do Sucessor</span>
+              <input
+                type="text"
+                className="successor-name-input"
+                maxLength={32}
+                value={customName}
+                onChange={(event) => setCustomName(event.target.value)}
+                placeholder={suggestedSuccessorName || 'Ex.: Imperador Taizong'}
+              />
+            </label>
+
+            <div className="succession-group">
+              <span className="succession-label">Escolha o Herdeiro</span>
+              <div className="heir-grid" role="radiogroup" aria-label="Candidatos ao trono">
+                {heirCandidates.map((heir) => {
+                  const selected = selectedHeirId === heir.id;
+                  return (
+                    <button
+                      key={heir.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`heir-card${selected ? ' is-selected' : ''}`}
+                      onClick={() => setSelectedHeirId(heir.id)}
+                    >
+                      <span className="heir-hanzi" aria-hidden="true">
+                        {heir.hanzi}
+                      </span>
+                      <strong className="heir-title">{heir.title}</strong>
+                      <span className="heir-flavor">{heir.flavor}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="succession-group">
+              <span className="succession-label">Voto de Reinado</span>
+              <div className="vow-grid" role="radiogroup" aria-label="Voto de Reinado">
+                {vowCandidates.map((vow) => {
+                  const selected = selectedVowId === vow.id;
+                  return (
+                    <button
+                      key={vow.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`vow-chip${selected ? ' is-selected' : ''}`}
+                      onClick={() => setSelectedVowId(vow.id)}
+                    >
+                      <span className="vow-hanzi" aria-hidden="true">{vow.hanzi}</span>
+                      <span className="vow-copy">
+                        <strong>{vow.title}</strong>
+                        <small>{vow.description}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="edict-actions">
+              <button type="button" className="seal-cta" onClick={handleConfirmSuccession}>
+                Coroar Sucessor
+              </button>
+              <button type="button" className="ink-link" onClick={onOpenLineage}>
+                <ScrollIcon size={16} />
+                <span>Abrir Anais</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

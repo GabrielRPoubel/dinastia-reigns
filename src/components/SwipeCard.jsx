@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHARACTERS } from '../data/cards.js';
+import { RELICS } from '../data/gameplaySystems.js';
 import { CharacterPortrait } from './CharacterPortrait.jsx';
 import { BrushArrow, BrushStrokeBg } from './Icons.jsx';
 
@@ -30,6 +31,13 @@ export function SwipeCard({
   advisorMood = 'neutro',
   dragonSealUsed = false,
   onInvokeDragonSeal = null,
+  activeTrial = null,
+  relics = [],
+  activeRelicBuffs = null,
+  onInvokeRelic = null,
+  isFogged = false,
+  showExactEffects = false,
+  activeConspiracy = null,
   onChoose,
   onPreviewChange,
   onHoverSound,
@@ -404,9 +412,58 @@ export function SwipeCard({
   const promptText = card.prompt || '';
   const firstChar = promptText.slice(0, 1);
   const restPrompt = promptText.slice(1);
+  const formatEffectsHint = (effects) => {
+    if (!effects || typeof effects !== 'object') return '';
+    const LABELS = { ceu: 'Céu', povo: 'Povo', exercito: 'Exército', tesouro: 'Tesouro' };
+    return Object.entries(effects)
+      .filter(([, v]) => Number.isFinite(v) && v !== 0)
+      .map(([k, v]) => `${v > 0 ? '+' : ''}${v} ${LABELS[k] || k}`)
+      .join(' · ');
+  };
+  const showBuffBadge =
+    Boolean(activeRelicBuffs?.amnestyNext) ||
+    Boolean(activeRelicBuffs?.silkShieldNext) ||
+    (activeRelicBuffs?.starMapTurns ?? 0) > 0;
 
   return (
     <div className="audience-stage">
+      {card.isTrialCard && activeTrial && (
+        <div className="trial-progress-banner" role="status" aria-live="polite">
+          <div className="trial-progress-head">
+            <span className="trial-progress-title">
+              <span className="trial-progress-hanzi" aria-hidden="true">
+                {card.trialHanzi || '試'}
+              </span>
+              {card.trialTitle || 'Provação de Era'}
+            </span>
+            <span className="trial-progress-stage">
+              Etapa {(card.stageIndex ?? 0) + 1}/{card.totalStages ?? 4} · {activeTrial.progress}%
+            </span>
+          </div>
+          <div className="trial-progress-track">
+            <div
+              className="trial-progress-fill"
+              style={{ width: `${Math.max(4, Math.min(100, activeTrial.progress))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {(isFogged || activeConspiracy) && (
+        <div className="intrigue-status-strip" role="status">
+          {activeConspiracy && (
+            <span className="intrigue-chip intrigue-chip--conspiracy">
+              謀 Conspiração em {activeConspiracy.turnsLeft}t
+            </span>
+          )}
+          {isFogged && (
+            <span className="intrigue-chip intrigue-chip--fog">
+              ? Efeitos sob névoa
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Imperial unfurling petition scroll (奏摺) */}
       <div className="prompt-scroll">
         <div className="petition-scroll-vessel">
@@ -584,7 +641,15 @@ export function SwipeCard({
           <BrushStrokeBg direction="left" className="plaque-brush-bg" />
           <span className="plaque-brush-content">
             <BrushArrow direction="left" size={16} className="plaque-brush-arrow" />
-            <span className="plaque-label">{card.left.label}</span>
+            <span className="plaque-label-wrap">
+              <span className="plaque-label">{card.left.label}</span>
+              {showExactEffects && (
+                <span className="plaque-exact-hint">{formatEffectsHint(card.left.effects)}</span>
+              )}
+              {isFogged && !showExactEffects && (
+                <span className="plaque-exact-hint plaque-exact-hint--fog">? efeito oculto</span>
+              )}
+            </span>
           </span>
         </button>
 
@@ -601,34 +666,73 @@ export function SwipeCard({
         >
           <BrushStrokeBg direction="right" className="plaque-brush-bg" />
           <span className="plaque-brush-content">
-            <span className="plaque-label">{card.right.label}</span>
+            <span className="plaque-label-wrap">
+              <span className="plaque-label">{card.right.label}</span>
+              {showExactEffects && (
+                <span className="plaque-exact-hint">{formatEffectsHint(card.right.effects)}</span>
+              )}
+              {isFogged && !showExactEffects && (
+                <span className="plaque-exact-hint plaque-exact-hint--fog">? efeito oculto</span>
+              )}
+            </span>
             <BrushArrow direction="right" size={16} className="plaque-brush-arrow" />
           </span>
         </button>
       </div>
 
-      {typeof onInvokeDragonSeal === 'function' && (
-        <button
-          type="button"
-          className={`dragon-seal-btn${dragonSealUsed ? ' is-used' : ''}`}
-          disabled={dragonSealUsed}
-          onClick={onInvokeDragonSeal}
-          title={
-            dragonSealUsed
-              ? 'Selo do Dragão já usado neste reinado'
-              : 'Selo do Dragão: acalma o pilar mais crítico e adia esta audiência (1× por reinado)'
-          }
-          aria-label={
-            dragonSealUsed
-              ? 'Selo do Dragão já utilizado neste reinado'
-              : 'Invocar Selo do Dragão'
-          }
-        >
-          <span className="dragon-seal-chop" aria-hidden="true">龍</span>
-          <span className="dragon-seal-label">
-            {dragonSealUsed ? 'Selo Usado' : 'Selo do Dragão'}
-          </span>
-        </button>
+      <div className="seal-actions-row">
+        {typeof onInvokeDragonSeal === 'function' && (
+          <button
+            type="button"
+            className={`dragon-seal-btn${dragonSealUsed ? ' is-used' : ''}`}
+            disabled={dragonSealUsed}
+            onClick={onInvokeDragonSeal}
+            title={
+              dragonSealUsed
+                ? 'Selo do Dragão já usado neste reinado'
+                : 'Selo do Dragão: acalma o pilar mais crítico e adia esta audiência (1× por reinado)'
+            }
+            aria-label={
+              dragonSealUsed
+                ? 'Selo do Dragão já utilizado neste reinado'
+                : 'Invocar Selo do Dragão'
+            }
+          >
+            <span className="dragon-seal-chop" aria-hidden="true">龍</span>
+            <span className="dragon-seal-label">
+              {dragonSealUsed ? 'Selo Usado' : 'Selo do Dragão'}
+            </span>
+          </button>
+        )}
+
+        {Array.isArray(relics) &&
+          relics.map((relicId) => {
+            const relic = RELICS[relicId];
+            if (!relic) return null;
+            return (
+              <button
+                key={relic.id}
+                type="button"
+                className="relic-seal-btn"
+                onClick={() => onInvokeRelic?.(relic.id)}
+                title={`${relic.title}: ${relic.description}`}
+                aria-label={`Ativar relíquia ${relic.title}`}
+              >
+                <span className="relic-seal-chop" aria-hidden="true">{relic.hanzi}</span>
+                <span className="relic-seal-label">{relic.shortLabel}</span>
+              </button>
+            );
+          })}
+      </div>
+
+      {showBuffBadge && (
+        <div className="active-relic-buffs" role="status">
+          {activeRelicBuffs?.amnestyNext && <span>赦 Anistia ativa</span>}
+          {activeRelicBuffs?.silkShieldNext && <span>帛 Escudo da Seda ativo</span>}
+          {(activeRelicBuffs?.starMapTurns ?? 0) > 0 && (
+            <span>星 Visão Estelar ({activeRelicBuffs.starMapTurns}t)</span>
+          )}
+        </div>
       )}
     </div>
   );

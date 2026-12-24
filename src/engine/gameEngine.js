@@ -19,13 +19,31 @@ import {
   updateCourtLoyalty,
 } from './storyDirector.js';
 import {
+  CONSPIRACY_TURNS,
+  COURT_AUDIENCE_ACTIONS,
+  COURT_AUDIENCE_COOLDOWN,
+  ERA_TRIAL_BY_ID,
+  ERA_TRIALS,
+  getAdvisorFavorEffects,
+  getTrialStageCard,
+  HEIR_ARCHETYPES,
+  MAX_RELICS,
+  pickRandomRelic,
+  REIGN_VOWS,
+  RELICS,
+  TIMED_PACTS,
+} from '../data/gameplaySystems.js';
+import {
   CRISIS_BADGES,
   DEATH_SCENARIOS,
   DYNASTIES,
   DYNASTY_DURATION,
+  DYNASTY_FALL_COLLAPSE,
+  DYNASTY_FALL_CONSPIRACY,
   FLAG_EFFECTS,
   generateEmperor,
   getDeathScenariosFor,
+  getDeathType,
   getDynastyByIndex,
   PILLAR_LIST,
 } from '../data/emperors.js';
@@ -46,7 +64,101 @@ function lookupCardById(cardId) {
   if (cardId === DYNASTY_TRANSITION_CARD.id) {
     return DYNASTY_TRANSITION_CARD;
   }
+  const trialMatch = /^(trial_[a-z]+)_(\d+)$/.exec(cardId);
+  if (trialMatch) {
+    const idx = Number(trialMatch[2]) - 1;
+    const trialCard = getTrialStageCard(trialMatch[1], idx);
+    if (trialCard) return trialCard;
+  }
   return getLoadedCardById(cardId);
+}
+
+const DEFAULT_RELIC_BUFFS = {
+  amnestyNext: false,
+  silkShieldNext: false,
+  starMapTurns: 0,
+};
+
+function normalizeRelicBuffs(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_RELIC_BUFFS };
+  }
+  return {
+    amnestyNext: Boolean(raw.amnestyNext),
+    silkShieldNext: Boolean(raw.silkShieldNext),
+    starMapTurns: Number.isFinite(raw.starMapTurns) ? Math.max(0, Math.floor(raw.starMapTurns)) : 0,
+  };
+}
+
+function normalizeRelics(raw) {
+  if (!Array.isArray(raw)) return [];
+  return uniqueStrings(raw.filter((id) => typeof id === 'string' && Boolean(RELICS[id]))).slice(0, MAX_RELICS);
+}
+
+function addRelicIfSpace(relics, relicId) {
+  if (!relicId || !RELICS[relicId]) return normalizeRelics(relics);
+  const current = normalizeRelics(relics);
+  if (current.includes(relicId) || current.length >= MAX_RELICS) return current;
+  return [...current, relicId];
+}
+
+function normalizeTimedPacts(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p) => p && typeof p.id === 'string' && TIMED_PACTS[p.id] && Number.isFinite(p.turnsLeft) && p.turnsLeft > 0)
+    .map((p) => ({ id: p.id, turnsLeft: Math.max(1, Math.floor(p.turnsLeft)) }));
+}
+
+function normalizeActiveTrial(raw) {
+  if (!raw || typeof raw !== 'object' || !ERA_TRIAL_BY_ID[raw.trialId]) return null;
+  const trial = ERA_TRIAL_BY_ID[raw.trialId];
+  const stageIndex = Number.isFinite(raw.stageIndex)
+    ? Math.max(0, Math.min(trial.stages.length - 1, Math.floor(raw.stageIndex)))
+    : 0;
+  const progress = Number.isFinite(raw.progress) ? clampStat(raw.progress) : 20;
+  return { trialId: trial.id, stageIndex, progress };
+}
+
+function normalizeConspiracy(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.advisorId !== 'string') return null;
+  if (!Number.isFinite(raw.turnsLeft) || raw.turnsLeft <= 0) return null;
+  return { advisorId: raw.advisorId, turnsLeft: Math.max(1, Math.floor(raw.turnsLeft)) };
+}
+
+function normalizeReignVow(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !REIGN_VOWS[raw.id]) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    completed: Boolean(raw.completed),
+    balancedStreak: Number.isFinite(raw.balancedStreak) ? Math.max(0, Math.floor(raw.balancedStreak)) : 0,
+    missionsCompleted: Number.isFinite(raw.missionsCompleted) ? Math.max(0, Math.floor(raw.missionsCompleted)) : 0,
+    trialsWonInReign: Number.isFinite(raw.trialsWonInReign) ? Math.max(0, Math.floor(raw.trialsWonInReign)) : 0,
+  };
+}
+
+export function isCardFogged(state) {
+  if (!state || !state.currentCard) return false;
+  if (state.currentCard.id === DYNASTY_TRANSITION_CARD.id) return false;
+  const buffs = normalizeRelicBuffs(state.activeRelicBuffs);
+  if (buffs.starMapTurns > 0) return false;
+  if ((state.courtLoyalty?.astrologo ?? 0) >= 3) return false;
+  if (state.activeConspiracy) return true;
+  const advisorLoyalty = state.courtLoyalty?.[state.currentCard.characterId] ?? 0;
+  return advisorLoyalty <= -2;
+}
+
+export function addTimedPact(state, pactId) {
+  const def = TIMED_PACTS[pactId];
+  if (!state || !def) return state;
+  const current = normalizeTimedPacts(state.timedPacts);
+  const existingIdx = current.findIndex((p) => p.id === pactId);
+  const next =
+    existingIdx >= 0
+      ? current.map((p, i) => (i === existingIdx ? { id: pactId, turnsLeft: def.duration } : p))
+      : [...current, { id: pactId, turnsLeft: def.duration }];
+  return { ...state, timedPacts: next };
 }
 
 const RECENT_WINDOW = 8;
@@ -86,9 +198,14 @@ function buildTransitionCard(currentDynasty, nextDynasty) {
   };
 }
 
-export function computeEffectiveEffects(rawEffects = {}, flags = []) {
+export function computeEffectiveEffects(rawEffects = {}, flags = [], options = {}) {
   const result = {};
   const safeFlags = Array.isArray(flags) ? flags : [];
+  const heirMods =
+    options?.heirArchetypeId && HEIR_ARCHETYPES[options.heirArchetypeId]
+      ? HEIR_ARCHETYPES[options.heirArchetypeId].hiddenModifiers || {}
+      : {};
+  const buffs = normalizeRelicBuffs(options?.activeRelicBuffs);
 
   for (const pillar of PILLAR_LIST) {
     const rawDelta = rawEffects?.[pillar] ?? 0;
@@ -96,6 +213,15 @@ export function computeEffectiveEffects(rawEffects = {}, flags = []) {
       if (pillar in (rawEffects || {})) {
         result[pillar] = 0;
       }
+      continue;
+    }
+
+    if (rawDelta < 0 && buffs.amnestyNext && (pillar === 'povo' || pillar === 'ceu')) {
+      result[pillar] = 0;
+      continue;
+    }
+    if (rawDelta < 0 && buffs.silkShieldNext && pillar === 'tesouro') {
+      result[pillar] = 0;
       continue;
     }
 
@@ -117,6 +243,12 @@ export function computeEffectiveEffects(rawEffects = {}, flags = []) {
       }
     }
 
+    const hMod = heirMods[pillar];
+    if (hMod) {
+      if (typeof hMod.positiveMultiplier === 'number') posMult *= hMod.positiveMultiplier;
+      if (typeof hMod.negativeMultiplier === 'number') negMult *= hMod.negativeMultiplier;
+    }
+
     if (rawDelta > 0) {
       const scaled = Math.round(rawDelta * posMult);
       result[pillar] = Math.max(1, minPosBonus > 0 ? Math.max(scaled, rawDelta + minPosBonus) : scaled);
@@ -129,8 +261,8 @@ export function computeEffectiveEffects(rawEffects = {}, flags = []) {
   return result;
 }
 
-export function getImpactIndicators(choiceEffects = {}, flags = []) {
-  const effective = computeEffectiveEffects(choiceEffects, flags);
+export function getImpactIndicators(choiceEffects = {}, flags = [], options = {}) {
+  const effective = computeEffectiveEffects(choiceEffects, flags, options);
   const indicators = {};
   for (const pillar of PILLAR_LIST) {
     const val = Math.abs(effective[pillar] ?? 0);
@@ -195,13 +327,16 @@ export function getActiveCrises(stats = {}) {
 
 export function checkDeath(stats, rng = Math.random) {
   let worst = null;
+  let extremeCount = 0;
   for (const pillar of PILLAR_LIST) {
     const val = stats[pillar];
     if (val <= 0) {
+      extremeCount += 1;
       if (!worst || val < worst.value) {
         worst = { value: val, pillar, extreme: 'low' };
       }
     } else if (val >= 100) {
+      extremeCount += 1;
       if (!worst || 100 - val < worst.value) {
         worst = { value: 100 - val, pillar, extreme: 'high' };
       }
@@ -209,9 +344,20 @@ export function checkDeath(stats, rng = Math.random) {
   }
   if (!worst) return null;
 
+  if (extremeCount >= 2) {
+    return {
+      ...DYNASTY_FALL_COLLAPSE,
+      pillar: worst.pillar,
+      extreme: worst.extreme,
+    };
+  }
+
   const candidates = getDeathScenariosFor(worst.pillar, worst.extreme);
   if (candidates.length === 0) {
-    return DEATH_SCENARIOS[`${worst.pillar}_${worst.extreme}`] ?? null;
+    const fallback = DEATH_SCENARIOS[`${worst.pillar}_${worst.extreme}`];
+    if (!fallback) return null;
+    const dt = getDeathType(fallback);
+    return { ...fallback, deathType: dt, isDynastyFall: dt === 'queda_dinastia' };
   }
   const idx = Math.min(
     candidates.length - 1,
@@ -362,7 +508,40 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
   const safeLineage = Array.isArray(lineageHistory) ? lineageHistory : [];
   const reignNumber = safeLineage.length + 1;
   const previousEmperor = safeLineage.length > 0 ? safeLineage[0] : null;
-  const emperor = generateEmperor(reignNumber, dynastyIndex, previousEmperor);
+  const heirArchetypeId =
+    safeOptions.heirArchetypeId && HEIR_ARCHETYPES[safeOptions.heirArchetypeId]
+      ? safeOptions.heirArchetypeId
+      : null;
+  const emperor = generateEmperor(
+    reignNumber,
+    dynastyIndex,
+    previousEmperor,
+    safeOptions.customName || ''
+  );
+
+  // Apply subtle hidden initial bias from the chosen heir archetype
+  const startingStats = { ...INITIAL_STATS };
+  const bias = heirArchetypeId ? HEIR_ARCHETYPES[heirArchetypeId].initialBias : null;
+  if (bias) {
+    for (const pillar of PILLAR_LIST) {
+      if (Number.isFinite(bias[pillar])) {
+        startingStats[pillar] = Math.max(35, Math.min(65, startingStats[pillar] + bias[pillar]));
+      }
+    }
+  }
+
+  const vowId =
+    safeOptions.vowId && REIGN_VOWS[safeOptions.vowId] ? safeOptions.vowId : null;
+  const initialCompletedTrials = dynastyChanged
+    ? []
+    : Array.isArray(safeOptions.completedTrials)
+      ? uniqueStrings(safeOptions.completedTrials.filter((id) => Boolean(ERA_TRIAL_BY_ID[id])))
+      : [];
+  const initialShortReigns = dynastyChanged
+    ? 0
+    : Number.isFinite(safeOptions.consecutiveShortReigns)
+      ? Math.max(0, Math.floor(safeOptions.consecutiveShortReigns))
+      : 0;
 
   const initialState = {
     emperor,
@@ -372,7 +551,7 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
     dynastyYear,
     dynasty,
     dynastyChanged,
-    stats: { ...INITIAL_STATS },
+    stats: startingStats,
     flags: [],
     seenCardIds: [],
     recentCardIds: [],
@@ -390,6 +569,20 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
     dragonSealUsed: false,
     diplomacyCount: 0,
     statsProfile: { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
+    heirArchetypeId,
+    reignVow: vowId
+      ? { id: vowId, completed: false, balancedStreak: 0, missionsCompleted: 0, trialsWonInReign: 0 }
+      : null,
+    relics: normalizeRelics(safeOptions.relics),
+    activeRelicBuffs: { ...DEFAULT_RELIC_BUFFS },
+    activeTrial: null,
+    completedTrials: initialCompletedTrials,
+    activeConspiracy: null,
+    audienceCooldown: 0,
+    timedPacts: [],
+    consecutiveShortReigns: initialShortReigns,
+    lastTrialResult: null,
+    lastSystemNote: null,
   };
 
   // Predecessor legacy opening card when applicable (not first reign, not dynasty change)
@@ -499,6 +692,18 @@ export function applyChoice(state, direction, rng = Math.random) {
       dragonSealUsed: false,
       diplomacyCount: 0,
       statsProfile: { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
+      heirArchetypeId: state.heirArchetypeId ?? null,
+      reignVow: null,
+      relics: normalizeRelics(state.relics),
+      activeRelicBuffs: { ...DEFAULT_RELIC_BUFFS },
+      activeTrial: null,
+      completedTrials: [],
+      activeConspiracy: null,
+      audienceCooldown: 0,
+      timedPacts: [],
+      consecutiveShortReigns: 0,
+      lastTrialResult: null,
+      lastSystemNote: null,
     };
 
     const { card: openingCard, queuedCards: openingQueue } = drawNextCard(
@@ -513,7 +718,11 @@ export function applyChoice(state, direction, rng = Math.random) {
     };
   }
 
-  const effectiveEffects = computeEffectiveEffects(choice.effects || {}, state.flags);
+  const prevBuffs = normalizeRelicBuffs(state.activeRelicBuffs);
+  const effectiveEffects = computeEffectiveEffects(choice.effects || {}, state.flags, {
+    heirArchetypeId: state.heirArchetypeId,
+    activeRelicBuffs: prevBuffs,
+  });
   const nextStats = { ...state.stats };
   const lastDelta = {};
 
@@ -523,6 +732,96 @@ export function applyChoice(state, direction, rng = Math.random) {
     const next = clampStat(prev + appliedDelta);
     nextStats[pillar] = next;
     lastDelta[pillar] = appliedDelta;
+  }
+
+  // Consume one-shot relic shields and tick star map duration
+  let nextBuffs = {
+    amnestyNext: false,
+    silkShieldNext: false,
+    starMapTurns: Math.max(0, prevBuffs.starMapTurns - 1),
+  };
+
+  // Tick timed pacts / scars (apply subtle per-turn drain and decrement counter)
+  let nextTimedPacts = [];
+  for (const pact of normalizeTimedPacts(state.timedPacts)) {
+    const def = TIMED_PACTS[pact.id];
+    if (def?.perTurnEffects) {
+      for (const pillar of PILLAR_LIST) {
+        const pd = def.perTurnEffects[pillar] ?? 0;
+        if (pd !== 0) {
+          nextStats[pillar] = clampStat(nextStats[pillar] + pd);
+          lastDelta[pillar] = (lastDelta[pillar] ?? 0) + pd;
+        }
+      }
+    }
+    if (pact.turnsLeft - 1 > 0) {
+      nextTimedPacts.push({ id: pact.id, turnsLeft: pact.turnsLeft - 1 });
+    }
+  }
+
+  let nextAudienceCooldown = Math.max(0, (state.audienceCooldown ?? 0) - 1);
+  let nextRelics = normalizeRelics(state.relics);
+  let nextCompletedTrials = Array.isArray(state.completedTrials)
+    ? uniqueStrings(state.completedTrials.filter((id) => Boolean(ERA_TRIAL_BY_ID[id])))
+    : [];
+  let nextActiveTrial = normalizeActiveTrial(state.activeTrial);
+  let nextTrialResult = null;
+  let nextSystemNote = null;
+
+  // Resolve Trial of Era stage choice if active card belongs to a trial
+  let forcedNextCard = null;
+  let trialWonThisTurn = false;
+  if (state.currentCard.isTrialCard && nextActiveTrial && state.currentCard.trialId === nextActiveTrial.trialId) {
+    const trialDef = ERA_TRIAL_BY_ID[nextActiveTrial.trialId];
+    const progressDelta = Number.isFinite(choice.progressDelta) ? choice.progressDelta : 18;
+    const updatedProgress = clampStat(nextActiveTrial.progress + progressDelta);
+
+    if (trialDef && nextActiveTrial.stageIndex + 1 < trialDef.stages.length) {
+      nextActiveTrial = {
+        trialId: trialDef.id,
+        stageIndex: nextActiveTrial.stageIndex + 1,
+        progress: updatedProgress,
+      };
+      forcedNextCard = getTrialStageCard(trialDef.id, nextActiveTrial.stageIndex);
+    } else if (trialDef) {
+      // Trial concluded!
+      if (updatedProgress >= 65) {
+        trialWonThisTurn = true;
+        nextCompletedTrials = uniqueStrings([...nextCompletedTrials, trialDef.id]);
+        if (trialDef.victoryBonus) {
+          for (const pillar of PILLAR_LIST) {
+            const vb = trialDef.victoryBonus[pillar] ?? 0;
+            if (vb !== 0) {
+              nextStats[pillar] = clampStat(nextStats[pillar] + vb);
+              lastDelta[pillar] = (lastDelta[pillar] ?? 0) + vb;
+            }
+          }
+        }
+        nextRelics = addRelicIfSpace(nextRelics, trialDef.rewardRelic);
+        nextTrialResult = {
+          trialId: trialDef.id,
+          title: trialDef.title,
+          won: true,
+          rewardRelic: trialDef.rewardRelic,
+        };
+        nextSystemNote = `Provação vencida: ${trialDef.title}!`;
+      } else {
+        if (trialDef.failPact && TIMED_PACTS[trialDef.failPact]) {
+          nextTimedPacts = [
+            ...nextTimedPacts.filter((p) => p.id !== trialDef.failPact),
+            { id: trialDef.failPact, turnsLeft: TIMED_PACTS[trialDef.failPact].duration },
+          ];
+        }
+        nextTrialResult = {
+          trialId: trialDef.id,
+          title: trialDef.title,
+          won: false,
+          failPact: trialDef.failPact,
+        };
+        nextSystemNote = `Provação falhou: ${trialDef.title} deixou cicatriz.`;
+      }
+      nextActiveTrial = null;
+    }
   }
 
   let nextFlags = [...state.flags];
@@ -561,11 +860,47 @@ export function applyChoice(state, direction, rng = Math.random) {
     `${state.currentCard.eventTitle || ''} ${state.currentCard.prompt || ''}`
   );
   const nextDiplomacyCount = (state.diplomacyCount ?? 0) + (isDiplomacyChoice ? 1 : 0);
-  const nextHighlights = recordReignHighlight(
+  let nextHighlights = recordReignHighlight(
     state.reignHighlights,
     state.currentCard,
     choice
   );
+  if (nextTrialResult?.won) {
+    nextHighlights = recordReignHighlight(
+      nextHighlights,
+      { eventTitle: `Superou ${nextTrialResult.title}`, id: nextTrialResult.trialId },
+      { addFlags: ['_trial'] }
+    );
+  }
+
+  // Update court conspiracy state (triggers at loyalty <= -3, clears when raised > -3)
+  let nextConspiracy = normalizeConspiracy(state.activeConspiracy);
+  if (nextConspiracy) {
+    if ((nextCourtLoyalty[nextConspiracy.advisorId] ?? 0) > -3) {
+      nextConspiracy = null;
+      nextSystemNote = nextSystemNote || 'A conspiração na corte foi desfeita.';
+    } else {
+      nextConspiracy = { ...nextConspiracy, turnsLeft: nextConspiracy.turnsLeft - 1 };
+    }
+  } else {
+    const hostileAdvisor = Object.entries(nextCourtLoyalty).find(([, val]) => val <= -3);
+    if (hostileAdvisor) {
+      nextConspiracy = { advisorId: hostileAdvisor[0], turnsLeft: CONSPIRACY_TURNS };
+      nextSystemNote = nextSystemNote || 'Sussurros de conspiração rondam o palácio!';
+    }
+  }
+
+  // Evaluate Reign Vow progress & completion
+  let nextReignVow = normalizeReignVow(state.reignVow);
+  if (nextReignVow && !nextReignVow.completed) {
+    const allBalanced = PILLAR_LIST.every((p) => nextStats[p] >= 25 && nextStats[p] <= 75);
+    nextReignVow = {
+      ...nextReignVow,
+      balancedStreak: allBalanced ? nextReignVow.balancedStreak + 1 : 0,
+      trialsWonInReign: nextReignVow.trialsWonInReign + (trialWonThisTurn ? 1 : 0),
+    };
+  }
+
   const prevProfile = state.statsProfile || { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 };
   const nextStatsProfile = {
     ceu: (prevProfile.ceu ?? 0) + Math.max(0, lastDelta.ceu ?? 0),
@@ -575,8 +910,41 @@ export function applyChoice(state, direction, rng = Math.random) {
     choices: (prevProfile.choices ?? 0) + 1,
   };
 
-  const deathCause = checkDeath(nextStats, rng);
+  let deathCause = checkDeath(nextStats, rng);
+  if (!deathCause && nextConspiracy && nextConspiracy.turnsLeft <= 0) {
+    const hasCritical = getActiveCrises(nextStats).length > 0;
+    deathCause = hasCritical
+      ? { ...DYNASTY_FALL_CONSPIRACY }
+      : {
+          ...DEATH_SCENARIOS.exercito_high,
+          deathType: 'deposicao',
+          isDynastyFall: false,
+          title: 'Golpe Palaciano',
+          subtitle: 'Um conselheiro hostil tomou o salão do trono',
+        };
+  }
+
   if (deathCause) {
+    const prevShortReigns = Number.isFinite(state.consecutiveShortReigns)
+      ? Math.max(0, Math.floor(state.consecutiveShortReigns))
+      : 0;
+    const isShortReign = state.year <= 4;
+    const nextShortReigns = isShortReign ? prevShortReigns + 1 : 0;
+    let resolvedDeathCause = {
+      ...deathCause,
+      deathType: getDeathType(deathCause),
+      isDynastyFall: Boolean(deathCause.isDynastyFall) || getDeathType(deathCause) === 'queda_dinastia',
+    };
+
+    if (nextShortReigns >= 3 && !resolvedDeathCause.isDynastyFall) {
+      resolvedDeathCause = {
+        ...resolvedDeathCause,
+        deathType: 'queda_dinastia',
+        isDynastyFall: true,
+        subtitle: 'Três reinados breves seguidos encerraram a linhagem',
+      };
+    }
+
     const interregnumYears = INTERREGNUM_MIN + Math.floor(rng() * INTERREGNUM_SPAN);
     const epithet = computeEmperorEpithet({
       years: state.year,
@@ -584,7 +952,7 @@ export function applyChoice(state, direction, rng = Math.random) {
       statsProfile: nextStatsProfile,
       diplomacyCount: nextDiplomacyCount,
       hadCriticalCrisis,
-      deathCause,
+      deathCause: resolvedDeathCause,
     });
     const chronicleSummary = buildChronicleSummary({
       emperor: state.emperor,
@@ -608,7 +976,7 @@ export function applyChoice(state, direction, rng = Math.random) {
       dynastyChanged: false,
       currentCard: null,
       status: 'dead',
-      deathCause: { ...deathCause, epithet, chronicleSummary },
+      deathCause: { ...resolvedDeathCause, epithet, chronicleSummary },
       lastDelta,
       hadCriticalCrisis,
       interregnumYears,
@@ -618,12 +986,46 @@ export function applyChoice(state, direction, rng = Math.random) {
       reignHighlights: nextHighlights,
       diplomacyCount: nextDiplomacyCount,
       statsProfile: nextStatsProfile,
+      relics: nextRelics,
+      activeRelicBuffs: nextBuffs,
+      activeTrial: null,
+      completedTrials: nextCompletedTrials,
+      activeConspiracy: nextConspiracy,
+      audienceCooldown: nextAudienceCooldown,
+      timedPacts: nextTimedPacts,
+      reignVow: nextReignVow,
+      consecutiveShortReigns: resolvedDeathCause.isDynastyFall ? 0 : nextShortReigns,
+      lastTrialResult: nextTrialResult,
+      lastSystemNote: nextSystemNote,
     };
   }
 
   // Organic 2-3 years per decision pacing
   const yearsDelta = rng() < 0.5 ? 2 : 3;
   const nextYear = state.year + yearsDelta;
+
+  if (nextReignVow && !nextReignVow.completed) {
+    const vowDef = REIGN_VOWS[nextReignVow.id];
+    const probeState = {
+      ...state,
+      year: nextYear,
+      stats: nextStats,
+      courtLoyalty: nextCourtLoyalty,
+      diplomacyCount: nextDiplomacyCount,
+      reignVow: nextReignVow,
+    };
+    if (vowDef?.check(probeState)) {
+      nextReignVow = { ...nextReignVow, completed: true };
+      const rewardId = vowDef.rewardRelicId || pickRandomRelic(nextRelics, rng);
+      nextRelics = addRelicIfSpace(nextRelics, rewardId);
+      nextSystemNote = nextSystemNote || `Voto cumprido: ${vowDef.title}!`;
+      nextHighlights = recordReignHighlight(
+        nextHighlights,
+        { eventTitle: `Voto cumprido: ${vowDef.title}`, id: vowDef.id },
+        { addFlags: ['_vow'] }
+      );
+    }
+  }
 
   // Trigger ceremonial Dynasty Transition card upon reaching year 400
   if (currentDynastyYear + yearsDelta >= DYNASTY_DURATION) {
@@ -653,10 +1055,32 @@ export function applyChoice(state, direction, rng = Math.random) {
       reignHighlights: nextHighlights,
       diplomacyCount: nextDiplomacyCount,
       statsProfile: nextStatsProfile,
+      relics: nextRelics,
+      activeRelicBuffs: nextBuffs,
+      activeTrial: null,
+      completedTrials: nextCompletedTrials,
+      activeConspiracy: nextConspiracy,
+      audienceCooldown: nextAudienceCooldown,
+      timedPacts: nextTimedPacts,
+      reignVow: nextReignVow,
+      lastTrialResult: nextTrialResult,
+      lastSystemNote: nextSystemNote,
     };
   }
 
   const nextDynastyYear = currentDynastyYear + yearsDelta;
+
+  // Trigger a new Era Trial when crossing its historical year threshold (after turn 3)
+  if (!forcedNextCard && !nextActiveTrial && !nextTrialResult && nextTurn >= 4) {
+    const nextTrialDef = ERA_TRIALS.find(
+      (t) => nextDynastyYear >= t.triggerYear && !nextCompletedTrials.includes(t.id)
+    );
+    if (nextTrialDef) {
+      nextActiveTrial = { trialId: nextTrialDef.id, stageIndex: 0, progress: 25 };
+      forcedNextCard = getTrialStageCard(nextTrialDef.id, 0);
+      nextSystemNote = nextSystemNote || `Provação de Era: ${nextTrialDef.title}`;
+    }
+  }
 
   const intermediateState = {
     ...state,
@@ -681,7 +1105,25 @@ export function applyChoice(state, direction, rng = Math.random) {
     reignHighlights: nextHighlights,
     diplomacyCount: nextDiplomacyCount,
     statsProfile: nextStatsProfile,
+    relics: nextRelics,
+    activeRelicBuffs: nextBuffs,
+    activeTrial: nextActiveTrial,
+    completedTrials: nextCompletedTrials,
+    activeConspiracy: nextConspiracy,
+    audienceCooldown: nextAudienceCooldown,
+    timedPacts: nextTimedPacts,
+    reignVow: nextReignVow,
+    lastTrialResult: nextTrialResult,
+    lastSystemNote: nextSystemNote,
   };
+
+  if (forcedNextCard) {
+    return {
+      ...intermediateState,
+      currentCard: forcedNextCard,
+      queuedCards: nextQueued,
+    };
+  }
 
   const { card: nextCard, queuedCards: finalQueue } = drawNextCard(intermediateState, rng);
 
@@ -689,6 +1131,171 @@ export function applyChoice(state, direction, rng = Math.random) {
     ...intermediateState,
     currentCard: nextCard,
     queuedCards: finalQueue,
+  };
+}
+
+// Activatable imperial relic power (max 3 held per reign)
+export function invokeRelic(state, relicId, rng = Math.random) {
+  if (!state || state.status !== 'playing' || !RELICS[relicId]) {
+    return state;
+  }
+  const currentRelics = normalizeRelics(state.relics);
+  if (!currentRelics.includes(relicId)) {
+    return state;
+  }
+  const remainingRelics = currentRelics.filter((id) => id !== relicId);
+  const buffs = normalizeRelicBuffs(state.activeRelicBuffs);
+
+  if (relicId === 'selo_anistia') {
+    return {
+      ...state,
+      relics: remainingRelics,
+      activeRelicBuffs: { ...buffs, amnestyNext: true },
+      lastSystemNote: 'Selo de Anistia ativo: perdas de Povo e Céu anuladas na próxima escolha.',
+    };
+  }
+
+  if (relicId === 'cofre_seda') {
+    const nextStats = {
+      ...state.stats,
+      tesouro: clampStat((state.stats?.tesouro ?? 50) + 14),
+    };
+    return {
+      ...state,
+      stats: nextStats,
+      lastDelta: { ceu: 0, povo: 0, exercito: 0, tesouro: 14 },
+      relics: remainingRelics,
+      activeRelicBuffs: { ...buffs, silkShieldNext: true },
+      lastSystemNote: 'Cofre da Seda aberto: +14 Tesouro e proteção na próxima carta.',
+    };
+  }
+
+  if (relicId === 'mapa_estrelas') {
+    return {
+      ...state,
+      relics: remainingRelics,
+      activeRelicBuffs: { ...buffs, starMapTurns: Math.max(buffs.starMapTurns, 3) },
+      lastSystemNote: 'Mapa das Estrelas aberto: efeitos exatos revelados por 3 cartas.',
+    };
+  }
+
+  if (relicId === 'espada_imperial') {
+    if (!state.currentCard || state.currentCard.id === DYNASTY_TRANSITION_CARD.id) {
+      return state;
+    }
+    const nextStats = {
+      ...state.stats,
+      ceu: clampStat((state.stats?.ceu ?? 50) - 4),
+    };
+    const nextRecent = [...(state.recentCardIds || []), state.currentCard.id].slice(-RECENT_WINDOW);
+    const clearedConspiracy = Boolean(state.activeConspiracy);
+    const intermediate = {
+      ...state,
+      stats: nextStats,
+      lastDelta: { ceu: -4, povo: 0, exercito: 0, tesouro: 0 },
+      relics: remainingRelics,
+      recentCardIds: nextRecent,
+      activeConspiracy: null,
+      lastSystemNote: clearedConspiracy
+        ? 'Espada Imperial erguida: carta encerrada e conspiração esmagada (−4 Céu).'
+        : 'Espada Imperial erguida: audiência encerrada (−4 Céu).',
+    };
+    if (state.currentCard.isTrialCard && state.activeTrial) {
+      const trialDef = ERA_TRIAL_BY_ID[state.activeTrial.trialId];
+      if (trialDef) {
+        const nextProgress = clampStat(state.activeTrial.progress + 20);
+        const nextIdx = state.activeTrial.stageIndex + 1;
+        if (nextIdx < trialDef.stages.length) {
+          return {
+            ...intermediate,
+            activeTrial: { ...state.activeTrial, stageIndex: nextIdx, progress: nextProgress },
+            currentCard: getTrialStageCard(trialDef.id, nextIdx),
+          };
+        }
+      }
+    }
+    const { card: nextCard, queuedCards: finalQueue } = drawNextCard(intermediate, rng);
+    return {
+      ...intermediate,
+      currentCard: nextCard,
+      queuedCards: finalQueue,
+    };
+  }
+
+  return state;
+}
+
+// Private Court Audience action (cooldown between uses)
+export function performCourtAudience(state, advisorId, actionId) {
+  if (!state || state.status !== 'playing') return state;
+  if ((state.audienceCooldown ?? 0) > 0) return state;
+  const action = COURT_AUDIENCE_ACTIONS[actionId];
+  if (!action || typeof advisorId !== 'string' || !(advisorId in INITIAL_COURT_LOYALTY)) {
+    return state;
+  }
+
+  const loyaltyMap = normalizeCourtLoyalty(state.courtLoyalty);
+  const currentLoyalty = loyaltyMap[advisorId] ?? 0;
+
+  if (actionId === 'favor' && currentLoyalty < (action.requiresLoyalty ?? 2)) {
+    return state;
+  }
+
+  const nextStats = { ...state.stats };
+  const lastDelta = { ceu: 0, povo: 0, exercito: 0, tesouro: 0 };
+  const nextLoyalty = { ...loyaltyMap };
+  let nextBuffs = normalizeRelicBuffs(state.activeRelicBuffs);
+  let nextConspiracy = normalizeConspiracy(state.activeConspiracy);
+  let note = '';
+
+  if (actionId === 'acalmar') {
+    nextLoyalty[advisorId] = Math.min(3, currentLoyalty + (action.loyaltyDelta ?? 2));
+    for (const [p, d] of Object.entries(action.effects || {})) {
+      if (PILLAR_LIST.includes(p)) {
+        nextStats[p] = clampStat(nextStats[p] + d);
+        lastDelta[p] += d;
+      }
+    }
+    if (nextConspiracy?.advisorId === advisorId && nextLoyalty[advisorId] > -3) {
+      nextConspiracy = null;
+    }
+    note = 'Audiência privada: confiança restaurada na corte.';
+  } else if (actionId === 'favor') {
+    nextLoyalty[advisorId] = Math.max(-3, currentLoyalty + (action.loyaltyDelta ?? -1));
+    const favor = getAdvisorFavorEffects(advisorId);
+    for (const [p, d] of Object.entries(favor.stats || {})) {
+      if (PILLAR_LIST.includes(p)) {
+        nextStats[p] = clampStat(nextStats[p] + d);
+        lastDelta[p] += d;
+      }
+    }
+    if (favor.starMapTurns) {
+      nextBuffs = { ...nextBuffs, starMapTurns: Math.max(nextBuffs.starMapTurns, favor.starMapTurns) };
+    }
+    note = favor.note;
+  } else if (actionId === 'expurgar') {
+    nextLoyalty[advisorId] = action.loyaltyResetTo ?? 0;
+    for (const [p, d] of Object.entries(action.effects || {})) {
+      if (PILLAR_LIST.includes(p)) {
+        nextStats[p] = clampStat(nextStats[p] + d);
+        lastDelta[p] += d;
+      }
+    }
+    if (nextConspiracy?.advisorId === advisorId) {
+      nextConspiracy = null;
+    }
+    note = 'Expurgo decretado: intriga silenciada (−6 Céu).';
+  }
+
+  return {
+    ...state,
+    stats: nextStats,
+    lastDelta,
+    courtLoyalty: nextLoyalty,
+    activeRelicBuffs: nextBuffs,
+    activeConspiracy: nextConspiracy,
+    audienceCooldown: COURT_AUDIENCE_COOLDOWN,
+    lastSystemNote: note,
   };
 }
 
@@ -833,6 +1440,20 @@ export function serializeReign(gameState) {
     dragonSealUsed: Boolean(gameState.dragonSealUsed),
     diplomacyCount: Number.isFinite(gameState.diplomacyCount) ? gameState.diplomacyCount : 0,
     statsProfile: gameState.statsProfile || { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
+    heirArchetypeId: gameState.heirArchetypeId ?? null,
+    reignVow: normalizeReignVow(gameState.reignVow),
+    relics: normalizeRelics(gameState.relics),
+    activeRelicBuffs: normalizeRelicBuffs(gameState.activeRelicBuffs),
+    activeTrial: normalizeActiveTrial(gameState.activeTrial),
+    completedTrials: Array.isArray(gameState.completedTrials)
+      ? uniqueStrings(gameState.completedTrials.filter((id) => Boolean(ERA_TRIAL_BY_ID[id])))
+      : [],
+    activeConspiracy: normalizeConspiracy(gameState.activeConspiracy),
+    audienceCooldown: Number.isFinite(gameState.audienceCooldown) ? Math.max(0, Math.floor(gameState.audienceCooldown)) : 0,
+    timedPacts: normalizeTimedPacts(gameState.timedPacts),
+    consecutiveShortReigns: Number.isFinite(gameState.consecutiveShortReigns)
+      ? Math.max(0, Math.floor(gameState.consecutiveShortReigns))
+      : 0,
   };
 }
 
@@ -923,6 +1544,25 @@ export function rehydrateReign(snapshot) {
           choices: Number.isFinite(snapshot.statsProfile.choices) ? snapshot.statsProfile.choices : 0,
         }
       : { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
+    heirArchetypeId:
+      snapshot.heirArchetypeId && HEIR_ARCHETYPES[snapshot.heirArchetypeId]
+        ? snapshot.heirArchetypeId
+        : null,
+    reignVow: normalizeReignVow(snapshot.reignVow),
+    relics: normalizeRelics(snapshot.relics),
+    activeRelicBuffs: normalizeRelicBuffs(snapshot.activeRelicBuffs),
+    activeTrial: normalizeActiveTrial(snapshot.activeTrial),
+    completedTrials: Array.isArray(snapshot.completedTrials)
+      ? uniqueStrings(snapshot.completedTrials.filter((id) => Boolean(ERA_TRIAL_BY_ID[id])))
+      : [],
+    activeConspiracy: normalizeConspiracy(snapshot.activeConspiracy),
+    audienceCooldown: Number.isFinite(snapshot.audienceCooldown) ? Math.max(0, Math.floor(snapshot.audienceCooldown)) : 0,
+    timedPacts: normalizeTimedPacts(snapshot.timedPacts),
+    consecutiveShortReigns: Number.isFinite(snapshot.consecutiveShortReigns)
+      ? Math.max(0, Math.floor(snapshot.consecutiveShortReigns))
+      : 0,
+    lastTrialResult: null,
+    lastSystemNote: null,
   };
 }
 
@@ -964,6 +1604,9 @@ export function loadPersistence() {
     seenEventIds: [],
     unlockedDynastyIds: [DYNASTIES[0].id],
     diplomacyLog: {},
+    completedTrialsByDynasty: {},
+    goldenAgeDynasties: [],
+    consecutiveShortReigns: 0,
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
@@ -993,6 +1636,16 @@ export function loadPersistence() {
         : [],
       unlockedDynastyIds: normalizeUnlockedDynasties(parsed.unlockedDynastyIds, lineage),
       diplomacyLog: parsed.diplomacyLog && typeof parsed.diplomacyLog === 'object' ? parsed.diplomacyLog : {},
+      completedTrialsByDynasty:
+        parsed.completedTrialsByDynasty && typeof parsed.completedTrialsByDynasty === 'object'
+          ? parsed.completedTrialsByDynasty
+          : {},
+      goldenAgeDynasties: Array.isArray(parsed.goldenAgeDynasties)
+        ? uniqueStrings(parsed.goldenAgeDynasties.filter((id) => VALID_DYNASTY_IDS.has(id)))
+        : [],
+      consecutiveShortReigns: Number.isFinite(parsed.consecutiveShortReigns)
+        ? Math.max(0, Math.floor(parsed.consecutiveShortReigns))
+        : 0,
     };
   } catch {
     return defaults;
@@ -1018,6 +1671,16 @@ export function savePersistence(data = {}) {
         : [],
       unlockedDynastyIds: normalizeUnlockedDynasties(data.unlockedDynastyIds, lineage),
       diplomacyLog: data.diplomacyLog && typeof data.diplomacyLog === 'object' ? data.diplomacyLog : {},
+      completedTrialsByDynasty:
+        data.completedTrialsByDynasty && typeof data.completedTrialsByDynasty === 'object'
+          ? data.completedTrialsByDynasty
+          : {},
+      goldenAgeDynasties: Array.isArray(data.goldenAgeDynasties)
+        ? uniqueStrings(data.goldenAgeDynasties.filter((id) => VALID_DYNASTY_IDS.has(id)))
+        : [],
+      consecutiveShortReigns: Number.isFinite(data.consecutiveShortReigns)
+        ? Math.max(0, Math.floor(data.consecutiveShortReigns))
+        : 0,
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
