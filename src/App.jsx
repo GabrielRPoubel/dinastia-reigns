@@ -861,6 +861,18 @@ export function App() {
               </div>
             </div>
 
+            {screen === 'playing' && (
+                <CapitalMap
+                  dynastyId={activeDynasty.id}
+                  dynastyYear={dynastyYear}
+                  stats={gameState.stats}
+                  flags={gameState.flags}
+                  activeCrises={activeCrises}
+                  currentCard={gameState.currentCard}
+                  season={currentSeason.id}
+                />
+            )}
+
             {screen === 'playing' && activeMissions.length > 0 && (
               <div className="missions-ledger" aria-label="Mandatos Ativos">
                 <span className="marginalia-kicker">Mandatos</span>
@@ -880,18 +892,6 @@ export function App() {
                   </div>
                 ))}
               </div>
-            )}
-
-            {screen === 'playing' && (
-                <CapitalMap
-                  dynastyId={activeDynasty.id}
-                  dynastyYear={dynastyYear}
-                  stats={gameState.stats}
-                  flags={gameState.flags}
-                  activeCrises={activeCrises}
-                  currentCard={gameState.currentCard}
-                  season={currentSeason.id}
-                />
             )}
 
             <div className="flank-footer-actions">
@@ -1186,6 +1186,17 @@ export function App() {
                   </div>
                 )}
 
+                <CapitalMap
+                  dynastyId={activeDynasty.id}
+                  dynastyYear={dynastyYear}
+                  stats={gameState.stats}
+                  flags={gameState.flags}
+                  activeCrises={activeCrises}
+                  currentCard={gameState.currentCard}
+                  season={currentSeason.id}
+                  compact
+                />
+
                 {activeMissions.length > 0 && (
                   <div className="missions-ledger mobile-ledger-section">
                     <span className="marginalia-kicker">Mandatos Ativos</span>
@@ -1206,17 +1217,6 @@ export function App() {
                     ))}
                   </div>
                 )}
-
-                <CapitalMap
-                  dynastyId={activeDynasty.id}
-                  dynastyYear={dynastyYear}
-                  stats={gameState.stats}
-                  flags={gameState.flags}
-                  activeCrises={activeCrises}
-                  currentCard={gameState.currentCard}
-                  season={currentSeason.id}
-                  compact
-                />
 
                 {gameState.flags.length > 0 && (
                   <div className="marginalia-list mobile-ledger-section">

@@ -1847,7 +1847,7 @@ button:focus-visible {
 
 /* Aerial Imperial Capital Map (Clickable Yutu Woodblock) */
 .capital-map-block {
-  margin: auto 0 0;
+  margin: 14px 0 0;
   padding-top: 14px;
   border-top: 1px solid var(--ink-faint);
   display: flex;
@@ -1855,10 +1855,6 @@ button:focus-visible {
   gap: 6px;
   flex-shrink: 0;
   user-select: none;
-}
-
-.capital-map-block + .flank-footer-actions {
-  margin-top: clamp(8px, 1.8dvh, 20px);
 }
 
 .capital-map-header {
@@ -5354,13 +5350,9 @@ button:focus-visible {
   }
 
   .capital-map-block {
-    margin: auto 0 0;
+    margin: 8px 0 0;
     padding-top: 8px;
     gap: 4px;
-  }
-
-  .capital-map-block + .flank-footer-actions {
-    margin-top: 4px;
   }
 
   .capital-map-frame {
