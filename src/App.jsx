@@ -766,29 +766,6 @@ export function App() {
               />
             )}
 
-            {gameState.flags.length > 0 && screen === 'playing' && (
-              <div className="marginalia-list" aria-label="Decretos ativos">
-                <span className="marginalia-kicker">Em Vigor</span>
-                {gameState.flags.map((flag) => {
-                  const hint = FLAG_EFFECTS[flag]?.shortHint;
-                  return (
-                    <div
-                      key={flag}
-                      className="marginalia-entry"
-                      title={hint || undefined}
-                    >
-                      <span className="marginalia-stamp">
-                        {FLAG_LABELS[flag] || flag}
-                      </span>
-                      {hint && (
-                        <span className="marginalia-hint">{hint}</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
             <div className="flank-footer-actions">
               <button
                 type="button"
@@ -801,14 +778,7 @@ export function App() {
                 }
               >
                 <span className="flank-tally-chop" aria-hidden="true">史</span>
-                <span className="flank-tally-body">
-                  <span className="flank-tally-label">Anais</span>
-                  <span className="flank-tally-sub">
-                    {persistence.lineage.length === 0
-                      ? 'Crônica Imperial'
-                      : `${persistence.lineage.length} ${persistence.lineage.length === 1 ? 'reinado' : 'reinados'}`}
-                  </span>
-                </span>
+                <span className="flank-tally-label">Anais</span>
                 <span className="flank-tally-ornament" aria-hidden="true">卷</span>
               </button>
               <button
@@ -819,10 +789,7 @@ export function App() {
                 aria-label="Voltar ao Início — Salão do Trono"
               >
                 <span className="flank-tally-chop" aria-hidden="true">天</span>
-                <span className="flank-tally-body">
-                  <span className="flank-tally-label">Início</span>
-                  <span className="flank-tally-sub">Salão do Trono</span>
-                </span>
+                <span className="flank-tally-label">Início</span>
                 <span className="flank-tally-ornament" aria-hidden="true">門</span>
               </button>
             </div>
@@ -862,22 +829,64 @@ export function App() {
             )}
           </main>
 
-          {/* RIGHT MARGIN FLANK — Vertical brush maxim & subtle reign progress brush line */}
-          <aside className="margin-flank margin-flank--right" aria-hidden="true">
-            <div className="vertical-maxim">{currentMaxim}</div>
-
-            <div className="timeline-brush">
-              <div className="timeline-track">
-                <div
-                  className="timeline-fill"
-                  style={{ height: `${Math.round(progressRatio * 100)}%` }}
-                />
+          {/* RIGHT MARGIN FLANK — Alerts, active decrees, vertical brush maxim & timeline */}
+          <aside className="margin-flank margin-flank--right" aria-label="Alertas e Decretos da Corte">
+            {screen === 'playing' && activeCrises.length > 0 && (
+              <div className="flank-crisis-ledger" role="status" aria-live="polite">
+                <span className="marginalia-kicker flank-crisis-kicker">Presságios</span>
+                {activeCrises.map((crisis) => (
+                  <div
+                    key={crisis.key}
+                    className={`crisis-omen-item crisis-omen-item--${crisis.pillar} crisis-omen-item--${crisis.side} flank-crisis-item`}
+                  >
+                    <span className="crisis-omen-chop" aria-hidden="true">
+                      {crisis.hanzi}
+                    </span>
+                    <span className="crisis-omen-label">{crisis.label}</span>
+                  </div>
+                ))}
               </div>
-              {persistence.bestYears > 0 && (
-                <span className="timeline-record">
-                  Recorde {toRoman(persistence.bestYears)}
-                </span>
-              )}
+            )}
+
+            {gameState.flags.length > 0 && screen === 'playing' && (
+              <div className="marginalia-list right-flank-decrees" aria-label="Decretos ativos">
+                <span className="marginalia-kicker">Em Vigor</span>
+                {gameState.flags.map((flag) => {
+                  const hint = FLAG_EFFECTS[flag]?.shortHint;
+                  return (
+                    <div
+                      key={flag}
+                      className="marginalia-entry"
+                      title={hint || undefined}
+                    >
+                      <span className="marginalia-stamp">
+                        {FLAG_LABELS[flag] || flag}
+                      </span>
+                      {hint && (
+                        <span className="marginalia-hint">{hint}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="right-flank-ornament" aria-hidden="true">
+              <div className="vertical-maxim">{currentMaxim}</div>
+
+              <div className="timeline-brush">
+                <div className="timeline-track">
+                  <div
+                    className="timeline-fill"
+                    style={{ height: `${Math.round(progressRatio * 100)}%` }}
+                  />
+                </div>
+                {persistence.bestYears > 0 && (
+                  <span className="timeline-record">
+                    Recorde {toRoman(persistence.bestYears)}
+                  </span>
+                )}
+              </div>
             </div>
           </aside>
 

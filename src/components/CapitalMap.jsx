@@ -1,579 +1,698 @@
 import { useId, useMemo } from 'react';
+import {
+  CAPITAL_BLUEPRINTS,
+  CAPITAL_GROWTH_STAGES,
+  getCapitalGrowthStage,
+} from '../data/capitalMaps.js';
+import { detectCapitalScene } from '../data/capitalEvents.js';
 
-const CAPITAL_CONFIGS = {
-  han: {
-    id: 'han',
-    name: "Chang'an",
-    hanzi: '長安',
-    palette: {
-      paperTop: '#f4ecd9',
-      paperBot: '#e3d3b4',
-      field: '#d7cfa8',
-      water: '#7d9aa6',
-      waterDeep: '#567582',
-      wall: '#6e5c4a',
-      wallLight: '#9e886f',
-      roof: '#b42823',
-      roofAlt: '#8f6938',
-      roofSoft: '#b69c79',
-      road: '#ebe0c9',
-      accent: '#b42823',
-      gold: '#c2923d',
-      tree: '#667a52',
-      treeDark: '#4a5a3c',
-      ink: '#2d231b',
-    },
-    riverPath: 'M -8 34 Q 48 22, 108 32 T 228 24',
-    riverWidth: 16,
-    riverAlt: null,
-    secondaryLake: 'M 42 74 Q 58 64, 72 78 Q 62 94, 44 86 Z',
-    innerWall: { x: 64, y: 120, w: 46, h: 42 },
-    outerWallPath: 'M 44 62 L 154 58 L 178 72 L 176 176 L 40 176 L 38 92 Z',
-    palaceMain: { x: 70, y: 126, w: 34, h: 30 },
-    palaceSub: { x: 120, y: 128, w: 36, h: 28 },
-    avenueX: 112,
-    bridgeCoords: [
-      { x: 112, y: 31, angle: 0 },
-      { x: 62, y: 28, angle: -4 },
-    ],
-    markets: [
-      { x: 54, y: 74, w: 28, h: 24 },
-      { x: 136, y: 74, w: 28, h: 24 },
-    ],
-    pagodas: [
-      { x: 152, y: 112 },
-      { x: 56, y: 112 },
-    ],
-    wards: [
-      { x: 86, y: 68, w: 20, h: 16 },
-      { x: 86, y: 90, w: 20, h: 16 },
-      { x: 116, y: 68, w: 16, h: 16 },
-      { x: 116, y: 90, w: 16, h: 16 },
-      { x: 52, y: 102, w: 26, h: 12 },
-      { x: 138, y: 102, w: 26, h: 12 },
-      { x: 48, y: 160, w: 24, h: 10 },
-      { x: 140, y: 160, w: 24, h: 10 },
-    ],
-    suburbs: [
-      { x: 16, y: 98, w: 16, h: 12 },
-      { x: 184, y: 98, w: 16, h: 12 },
-      { x: 86, y: 184, w: 18, h: 12 },
-      { x: 120, y: 184, w: 18, h: 12 },
-      { x: 18, y: 138, w: 16, h: 14 },
-      { x: 184, y: 138, w: 16, h: 14 },
-    ],
-    trees: [
-      [24, 58], [32, 168], [186, 56], [194, 174], [24, 184], [166, 192],
-      [76, 48], [142, 46], [196, 120], [16, 120],
-    ],
-    floodZone: 'M -4 26 Q 60 18, 120 34 T 224 24 L 224 68 Q 160 66, 110 74 T -4 62 Z',
-    wallCrestY: 16,
-  },
-  tang: {
-    id: 'tang',
-    name: "Chang'an",
-    hanzi: '長安',
-    palette: {
-      paperTop: '#f8eed9',
-      paperBot: '#e8d4ad',
-      field: '#dccda0',
-      water: '#759ba3',
-      waterDeep: '#4d737c',
-      wall: '#755c3c',
-      wallLight: '#a98a5e',
-      roof: '#b87414',
-      roofAlt: '#a62626',
-      roofSoft: '#c2a06c',
-      road: '#f2e5cb',
-      accent: '#b87414',
-      gold: '#d49a2a',
-      tree: '#6c804c',
-      treeDark: '#4f5e36',
-      ink: '#302213',
-    },
-    riverPath: 'M -8 24 Q 68 18, 118 24 T 228 22',
-    riverWidth: 11,
-    riverAlt: null,
-    secondaryLake: 'M 148 148 Q 164 140, 174 154 Q 168 172, 150 166 Q 140 158, 148 148 Z',
-    innerWall: { x: 82, y: 42, w: 56, h: 40 },
-    outerWallPath: 'M 36 44 L 184 44 L 184 180 L 36 180 Z',
-    palaceMain: { x: 90, y: 48, w: 40, h: 28 },
-    palaceSub: { x: 94, y: 84, w: 32, h: 16 },
-    avenueX: 110,
-    bridgeCoords: [
-      { x: 110, y: 23, angle: 0 },
-      { x: 158, y: 158, angle: 12 },
-    ],
-    markets: [
-      { x: 46, y: 108, w: 28, h: 24 },
-      { x: 146, y: 108, w: 28, h: 24 },
-    ],
-    pagodas: [
-      { x: 132, y: 154 },
-      { x: 64, y: 154 },
-      { x: 160, y: 66 },
-    ],
-    wards: [
-      { x: 44, y: 54, w: 24, h: 18 },
-      { x: 44, y: 78, w: 24, h: 18 },
-      { x: 152, y: 54, w: 24, h: 18 },
-      { x: 152, y: 78, w: 24, h: 18 },
-      { x: 80, y: 108, w: 20, h: 18 },
-      { x: 120, y: 108, w: 20, h: 18 },
-      { x: 80, y: 132, w: 20, h: 18 },
-      { x: 120, y: 132, w: 20, h: 18 },
-      { x: 44, y: 138, w: 26, h: 16 },
-      { x: 44, y: 158, w: 26, h: 14 },
-      { x: 80, y: 156, w: 20, h: 16 },
-      { x: 120, y: 156, w: 20, h: 16 },
-    ],
-    suburbs: [
-      { x: 14, y: 92, w: 16, h: 16 },
-      { x: 190, y: 92, w: 16, h: 16 },
-      { x: 84, y: 188, w: 20, h: 12 },
-      { x: 116, y: 188, w: 20, h: 12 },
-      { x: 14, y: 142, w: 16, h: 14 },
-      { x: 190, y: 142, w: 16, h: 14 },
-    ],
-    trees: [
-      [18, 52], [202, 52], [18, 178], [202, 178], [166, 144], [142, 166],
-      [62, 34], [156, 34], [178, 194], [42, 194],
-    ],
-    floodZone: 'M -4 14 L 224 14 L 224 54 Q 160 48, 110 56 T -4 50 Z',
-    wallCrestY: 12,
-  },
-  song: {
-    id: 'song',
-    name: 'Bianjing',
-    hanzi: '汴京',
-    palette: {
-      paperTop: '#eef4ef',
-      paperBot: '#d3e0d7',
-      field: '#c6d6c8',
-      water: '#5d8e8c',
-      waterDeep: '#386866',
-      wall: '#4d5f59',
-      wallLight: '#7c8f87',
-      roof: '#1e5e4f',
-      roofAlt: '#2c4a42',
-      roofSoft: '#7f9c92',
-      road: '#e4ede6',
-      accent: '#1e5e4f',
-      gold: '#b59a56',
-      tree: '#4c755e',
-      treeDark: '#355442',
-      ink: '#1a2923',
-    },
-    riverPath: 'M -8 182 Q 58 148, 110 116 T 228 46',
-    riverWidth: 15,
-    riverAlt: 'M -8 30 Q 82 22, 148 34 T 228 28',
-    secondaryLake: 'M 142 150 Q 158 144, 166 158 Q 154 170, 140 162 Z',
-    innerWall: { x: 86, y: 74, w: 48, h: 42 },
-    outerWallPath: 'M 42 50 L 178 48 L 182 174 L 38 176 Z',
-    palaceMain: { x: 94, y: 80, w: 32, h: 28 },
-    palaceSub: { x: 96, y: 54, w: 28, h: 16 },
-    avenueX: 110,
-    bridgeCoords: [
-      { x: 110, y: 116, angle: -28 },
-      { x: 156, y: 88, angle: -30 },
-      { x: 64, y: 144, angle: -28 },
-    ],
-    markets: [
-      { x: 52, y: 66, w: 26, h: 22 },
-      { x: 138, y: 118, w: 28, h: 22 },
-    ],
-    pagodas: [
-      { x: 156, y: 58 },
-      { x: 60, y: 154 },
-    ],
-    wards: [
-      { x: 50, y: 94, w: 24, h: 18 },
-      { x: 50, y: 118, w: 22, h: 16 },
-      { x: 146, y: 64, w: 22, h: 18 },
-      { x: 146, y: 96, w: 24, h: 16 },
-      { x: 82, y: 132, w: 20, h: 16 },
-      { x: 116, y: 138, w: 20, h: 16 },
-      { x: 84, y: 154, w: 20, h: 14 },
-      { x: 116, y: 158, w: 20, h: 12 },
-    ],
-    suburbs: [
-      { x: 16, y: 86, w: 16, h: 14 },
-      { x: 188, y: 112, w: 16, h: 14 },
-      { x: 188, y: 144, w: 16, h: 14 },
-      { x: 14, y: 124, w: 16, h: 14 },
-      { x: 96, y: 186, w: 24, h: 12 },
-    ],
-    trees: [
-      [20, 56], [198, 76], [200, 178], [26, 188], [134, 168],
-      [78, 40], [138, 40], [32, 166],
-    ],
-    floodZone: 'M -8 158 Q 62 126, 114 96 T 228 28 L 228 74 Q 160 112, 112 142 T -8 206 Z',
-    wallCrestY: 14,
-  },
-  ming: {
-    id: 'ming',
-    name: 'Pequim',
-    hanzi: '北京',
-    palette: {
-      paperTop: '#f1f4f9',
-      paperBot: '#d7dfec',
-      field: '#cdd5de',
-      water: '#6283a8',
-      waterDeep: '#3c5d82',
-      wall: '#4b5563',
-      wallLight: '#7b8798',
-      roof: '#1b3d6d',
-      roofAlt: '#a62228',
-      roofSoft: '#7b8fa8',
-      road: '#e9edf3',
-      accent: '#1b3d6d',
-      gold: '#c79733',
-      tree: '#54735e',
-      treeDark: '#3b5243',
-      ink: '#172336',
-    },
-    riverPath: 'M -8 18 Q 52 24, 96 20 T 228 22',
-    riverWidth: 9,
-    riverAlt: null,
-    secondaryLake: 'M 72 68 Q 80 78, 76 106 Q 68 112, 66 96 Q 66 76, 72 68 Z',
-    innerWall: { x: 84, y: 68, w: 52, h: 52 },
-    outerWallPath: 'M 48 40 L 172 40 L 172 134 L 188 134 L 188 186 L 32 186 L 32 134 L 48 134 Z',
-    palaceMain: { x: 92, y: 76, w: 36, h: 36 },
-    palaceSub: { x: 98, y: 52, w: 24, h: 12 },
-    avenueX: 110,
-    bridgeCoords: [
-      { x: 110, y: 124, angle: 0 },
-      { x: 110, y: 21, angle: 0 },
-    ],
-    markets: [
-      { x: 54, y: 146, w: 24, h: 18 },
-      { x: 142, y: 146, w: 24, h: 18 },
-    ],
-    pagodas: [
-      { x: 152, y: 64 },
-      { x: 58, y: 108 },
-    ],
-    hasTempleOfHeaven: true,
-    hasMoat: true,
-    wards: [
-      { x: 54, y: 48, w: 22, h: 16 },
-      { x: 144, y: 48, w: 22, h: 16 },
-      { x: 144, y: 74, w: 20, h: 18 },
-      { x: 144, y: 98, w: 20, h: 20 },
-      { x: 54, y: 74, w: 12, h: 24 },
-      { x: 54, y: 104, w: 14, h: 20 },
-      { x: 84, y: 142, w: 18, h: 16 },
-      { x: 118, y: 142, w: 18, h: 16 },
-      { x: 40, y: 166, w: 24, h: 14 },
-      { x: 156, y: 166, w: 24, h: 14 },
-    ],
-    suburbs: [
-      { x: 18, y: 64, w: 16, h: 16 },
-      { x: 186, y: 64, w: 16, h: 16 },
-      { x: 14, y: 106, w: 16, h: 16 },
-      { x: 190, y: 106, w: 16, h: 16 },
-      { x: 90, y: 194, w: 16, h: 10 },
-      { x: 114, y: 194, w: 16, h: 10 },
-    ],
-    trees: [
-      [22, 42], [198, 42], [16, 166], [202, 166], [128, 168], [92, 168],
-      [82, 54], [136, 54], [24, 194], [196, 194],
-    ],
-    floodZone: 'M -4 10 L 224 10 L 224 44 Q 150 38, 110 46 T -4 40 Z',
-    wallCrestY: 10,
-  },
-  qin: {
-    id: 'qin',
-    name: 'Xianyang',
-    hanzi: '咸陽',
-    palette: {
-      paperTop: '#ebe4d6',
-      paperBot: '#d3c7b0',
-      field: '#c8bea1',
-      water: '#6f858a',
-      waterDeep: '#4b6064',
-      wall: '#4a4035',
-      wallLight: '#7a6c5a',
-      roof: '#9b331d',
-      roofAlt: '#3b3228',
-      roofSoft: '#8b7e6b',
-      road: '#ded5c3',
-      accent: '#9b331d',
-      gold: '#a87d3a',
-      tree: '#5a6342',
-      treeDark: '#41472f',
-      ink: '#241e17',
-    },
-    riverPath: 'M -8 186 Q 66 174, 122 184 T 228 176',
-    riverWidth: 18,
-    riverAlt: null,
-    secondaryLake: null,
-    innerWall: { x: 80, y: 72, w: 60, h: 52 },
-    outerWallPath: 'M 42 46 L 178 46 L 178 158 L 42 158 Z',
-    palaceMain: { x: 88, y: 80, w: 44, h: 36 },
-    palaceSub: { x: 74, y: 132, w: 72, h: 18 },
-    avenueX: 110,
-    hasBastions: true,
-    bridgeCoords: [
-      { x: 110, y: 180, angle: 0 },
-      { x: 64, y: 178, angle: -4 },
-    ],
-    markets: [
-      { x: 48, y: 54, w: 26, h: 20 },
-      { x: 146, y: 54, w: 26, h: 20 },
-    ],
-    pagodas: [
-      { x: 54, y: 136 },
-      { x: 162, y: 136 },
-    ],
-    wards: [
-      { x: 48, y: 82, w: 24, h: 18 },
-      { x: 148, y: 82, w: 24, h: 18 },
-      { x: 48, y: 106, w: 24, h: 18 },
-      { x: 148, y: 106, w: 24, h: 18 },
-      { x: 80, y: 52, w: 22, h: 14 },
-      { x: 118, y: 52, w: 22, h: 14 },
-    ],
-    suburbs: [
-      { x: 14, y: 74, w: 18, h: 14 },
-      { x: 188, y: 74, w: 18, h: 14 },
-      { x: 14, y: 120, w: 18, h: 14 },
-      { x: 188, y: 120, w: 18, h: 14 },
-      { x: 86, y: 24, w: 18, h: 12 },
-      { x: 118, y: 24, w: 18, h: 12 },
-    ],
-    trees: [
-      [18, 42], [202, 42], [18, 158], [202, 158], [46, 28], [174, 28],
-      [26, 204], [194, 204],
-    ],
-    floodZone: 'M -4 156 Q 66 146, 122 158 T 224 148 L 224 206 L -4 206 Z',
-    wallCrestY: 14,
-  },
-  yuan: {
-    id: 'yuan',
-    name: 'Dadu',
-    hanzi: '大都',
-    palette: {
-      paperTop: '#edf0f5',
-      paperBot: '#d3dae6',
-      field: '#c8d0ca',
-      water: '#5b7e9f',
-      waterDeep: '#385775',
-      wall: '#3f4a5c',
-      wallLight: '#6c7a91',
-      roof: '#2b4066',
-      roofAlt: '#a46128',
-      roofSoft: '#7f8ea3',
-      road: '#e5e9f0',
-      accent: '#2b4066',
-      gold: '#c2833a',
-      tree: '#527057',
-      treeDark: '#39523d',
-      ink: '#1a2333',
-    },
-    riverPath: 'M -8 26 Q 48 34, 98 22 T 228 30',
-    riverWidth: 10,
-    riverAlt: null,
-    secondaryLake: 'M 72 78 Q 92 70, 96 98 Q 94 128, 76 132 Q 62 118, 72 78 Z',
-    innerWall: { x: 96, y: 80, w: 46, h: 48 },
-    outerWallPath: 'M 38 44 L 182 44 L 182 178 L 38 178 Z',
-    palaceMain: { x: 104, y: 88, w: 30, h: 32 },
-    palaceSub: { x: 76, y: 94, w: 14, h: 16 },
-    avenueX: 118,
-    hasYurts: true,
-    bridgeCoords: [
-      { x: 94, y: 102, angle: 0 },
-      { x: 118, y: 26, angle: 0 },
-    ],
-    markets: [
-      { x: 46, y: 54, w: 28, h: 20 },
-      { x: 148, y: 114, w: 26, h: 22 },
-    ],
-    pagodas: [
-      { x: 158, y: 62 },
-      { x: 56, y: 146 },
-    ],
-    wards: [
-      { x: 148, y: 52, w: 24, h: 18 },
-      { x: 148, y: 78, w: 24, h: 22 },
-      { x: 46, y: 84, w: 18, h: 20 },
-      { x: 46, y: 112, w: 18, h: 22 },
-      { x: 76, y: 144, w: 24, h: 18 },
-      { x: 110, y: 144, w: 24, h: 18 },
-      { x: 144, y: 144, w: 28, h: 18 },
-      { x: 104, y: 52, w: 28, h: 18 },
-    ],
-    suburbs: [
-      { x: 14, y: 66, w: 14, h: 14 },
-      { x: 192, y: 66, w: 14, h: 14 },
-      { x: 192, y: 140, w: 14, h: 14 },
-      { x: 14, y: 140, w: 14, h: 14 },
-    ],
-    trees: [
-      [20, 42], [200, 42], [20, 184], [200, 184], [64, 166], [136, 168],
-      [84, 58], [138, 38],
-    ],
-    floodZone: 'M -4 16 Q 48 24, 102 12 T 224 20 L 224 52 Q 150 48, 100 56 T -4 48 Z',
-    wallCrestY: 12,
-  },
-};
+const ROMAN_TIERS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 
-const GROWTH_STAGES = [
-  { tier: 0, minYear: 1, label: 'Vila', fullLabel: 'Vila Imperial' },
-  { tier: 1, minYear: 11, label: 'Cidadela', fullLabel: 'Cidadela' },
-  { tier: 2, minYear: 36, label: 'Murada', fullLabel: 'Cidade Murada' },
-  { tier: 3, minYear: 81, label: 'Metrópole', fullLabel: 'Metrópole' },
-  { tier: 4, minYear: 161, label: 'Grande Cap.', fullLabel: 'Grande Capital' },
-  { tier: 5, minYear: 281, label: 'Celestial', fullLabel: 'Capital Celestial' },
-];
-
-function getGrowthStage(dynastyYear) {
-  const year = Number.isFinite(dynastyYear) ? Math.max(1, dynastyYear) : 1;
-  let current = GROWTH_STAGES[0];
-  for (const stage of GROWTH_STAGES) {
-    if (year >= stage.minYear) {
-      current = stage;
-    }
-  }
-  return current;
+function toRomanTier(tier) {
+  return ROMAN_TIERS[tier] || 'I';
 }
 
-function detectMapConditions({ flags = [], activeCrises = [], currentCard = null }) {
-  const conditions = {
-    war: false,
-    coup: false,
-    famine: false,
-    plague: false,
-    flood: false,
-    fire: false,
-    omen: false,
-    prosperity: false,
-    poverty: false,
-  };
-
-  for (const crisis of Array.isArray(activeCrises) ? activeCrises : []) {
-    const key = crisis?.key;
-    if (key === 'povo_low') conditions.famine = true;
-    else if (key === 'exercito_low') conditions.war = true;
-    else if (key === 'exercito_high') {
-      conditions.war = true;
-      conditions.coup = true;
-    } else if (key === 'ceu_low') conditions.omen = true;
-    else if (key === 'tesouro_low') conditions.poverty = true;
-    else if (key === 'tesouro_high' || key === 'povo_high' || key === 'ceu_high') {
-      conditions.prosperity = true;
-    }
-  }
-
-  const flagSet = new Set(Array.isArray(flags) ? flags : []);
-  if (flagSet.has('fome_ativa')) conditions.famine = true;
-  if (flagSet.has('guerra_norte') || flagSet.has('seita_ativa')) conditions.war = true;
-
-  if (currentCard && typeof currentCard === 'object') {
-    const text = `${currentCard.eventTitle || ''} ${currentCard.prompt || currentCard.text || ''}`.toLowerCase();
-    if (/guerra|batalha|invas[aã]o|cerco|rebeli[aã]o|levante|golpe|saque|horda|b[aá]rbar|n[oô]made|tropa|fronteira/.test(text)) {
-      conditions.war = true;
-    }
-    if (/golpe|motim|tra[ií]dor|usurpa/.test(text)) {
-      conditions.coup = true;
-    }
-    if (/fome|seca|estiagem|gafanhoto|escassez|mis[eé]ria|colheita perd/.test(text)) {
-      conditions.famine = true;
-    }
-    if (/peste|praga|epidemia|febre|cont[aá]gio/.test(text)) {
-      conditions.plague = true;
-    }
-    if (/enchente|inunda|transbord|dil[uú]vio|tempestade|tuf[aã]o|cheia/.test(text)) {
-      conditions.flood = true;
-    }
-    if (/inc[eê]ndio|chamas|fogo|cinzas|queima/.test(text)) {
-      conditions.fire = true;
-    }
-    if (/festival|celebra|banquete|lanterna|caravana|com[eé]rcio|colheita fart|casamento/.test(text)) {
-      conditions.prosperity = true;
-    }
-  }
-
-  return conditions;
+function resolveRoofColor(palette, roofTone, isPoverty) {
+  if (isPoverty) return palette.roofCommon;
+  if (roofTone === 'gold') return palette.roofGold;
+  if (roofTone === 'primary') return palette.roofPrimary;
+  if (roofTone === 'secondary') return palette.roofSecondary;
+  return palette.roofCommon;
 }
 
-function getPrimaryBadge(conditions) {
-  if (conditions.coup) return { hanzi: '變', label: 'Golpe', tone: 'danger' };
-  if (conditions.war) return { hanzi: '戰', label: 'Guerra', tone: 'danger' };
-  if (conditions.fire) return { hanzi: '火', label: 'Fogo', tone: 'fire' };
-  if (conditions.flood) return { hanzi: '洪', label: 'Cheia', tone: 'flood' };
-  if (conditions.plague) return { hanzi: '疫', label: 'Praga', tone: 'plague' };
-  if (conditions.famine) return { hanzi: '饑', label: 'Fome', tone: 'famine' };
-  if (conditions.omen) return { hanzi: '陰', label: 'Presságio', tone: 'omen' };
-  if (conditions.poverty) return { hanzi: '貧', label: 'Penúria', tone: 'famine' };
-  if (conditions.prosperity) return { hanzi: '燈', label: 'Festival', tone: 'gold' };
-  return null;
+function darkenHex(hex, amount = 0.22) {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return '#2d231b';
+  const num = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.round(((num >> 16) & 255) * (1 - amount)));
+  const g = Math.max(0, Math.round(((num >> 8) & 255) * (1 - amount)));
+  const b = Math.max(0, Math.round((num & 255) * (1 - amount)));
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
-function renderCourtyardBlock({ x, y, w, h, fill, roofFill, stroke, key }) {
+/**
+ * 3/4 aerial Chinese hip-and-gable roof (歇山頂) with drop shadow,
+ * sunlit/shaded pitched slopes, curved ridge beam, upturned eaves,
+ * and optional golden palace finials.
+ */
+function renderHipGableRoof({
+  x,
+  y,
+  w,
+  h,
+  roofFill,
+  ink,
+  gold,
+  finials = false,
+  opacity = 1,
+  key,
+}) {
+  const shadeFill = darkenHex(roofFill, 0.26);
+  const eaveOver = Math.min(2.6, Math.max(1.2, Math.min(w, h) * 0.14));
+  const rx = x - eaveOver * 0.5;
+  const ry = y - eaveOver * 0.4;
+  const rw = w + eaveOver;
+  const rh = h + eaveOver * 0.8;
+  const ridgeInset = Math.min(rw * 0.22, rh * 0.48);
+  const ridgeY = ry + rh * 0.44;
+  const ridgeX1 = rx + ridgeInset;
+  const ridgeX2 = rx + rw - ridgeInset;
+  const sweep = finials ? 2.2 : 1.1;
+
   return (
-    <g key={key}>
+    <g key={key} opacity={opacity}>
+      {/* Drop shadow */}
       <rect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        rx="1"
-        fill={fill}
-        stroke={stroke}
-        strokeWidth="0.6"
-        opacity="0.92"
+        x={rx + 1.4}
+        y={ry + 1.8}
+        width={rw}
+        height={rh}
+        rx="0.8"
+        fill={ink}
+        opacity="0.24"
       />
-      <rect x={x + 1.5} y={y + 1.5} width={Math.max(2, w - 3)} height={3} fill={roofFill} opacity="0.92" />
-      {h > 12 && (
-        <rect
-          x={x + 1.5}
-          y={y + h - 4.5}
-          width={Math.max(2, w - 3)}
-          height={3}
-          fill={roofFill}
-          opacity="0.82"
-        />
+      {/* Base gable silhouette */}
+      <path
+        d={`M ${rx - sweep} ${ry + rh} Q ${rx} ${ry + rh * 0.52}, ${rx + 1} ${ry + 0.6} L ${rx + rw - 1} ${ry + 0.6} Q ${rx + rw} ${ry + rh * 0.52}, ${rx + rw + sweep} ${ry + rh} Z`}
+        fill={roofFill}
+        stroke={ink}
+        strokeWidth="0.6"
+        strokeLinejoin="round"
+      />
+      {/* Shaded lower front slope */}
+      <polygon
+        points={`${ridgeX1},${ridgeY} ${ridgeX2},${ridgeY} ${rx + rw + sweep * 0.6},${ry + rh} ${rx - sweep * 0.6},${ry + rh}`}
+        fill={shadeFill}
+        opacity="0.58"
+      />
+      {/* Sunlit upper ridge edge */}
+      <polygon
+        points={`${rx + 1},${ry + 0.7} ${rx + rw - 1},${ry + 0.7} ${ridgeX2},${ridgeY} ${ridgeX1},${ridgeY}`}
+        fill="#fff8e8"
+        opacity="0.18"
+      />
+      {/* Hip diagonal creases */}
+      <line x1={rx + 1} y1={ry + 0.8} x2={ridgeX1} y2={ridgeY} stroke={ink} strokeWidth="0.45" opacity="0.52" />
+      <line x1={rx + rw - 1} y1={ry + 0.8} x2={ridgeX2} y2={ridgeY} stroke={ink} strokeWidth="0.45" opacity="0.52" />
+      <line x1={rx - sweep * 0.4} y1={ry + rh} x2={ridgeX1} y2={ridgeY} stroke={ink} strokeWidth="0.45" opacity="0.45" />
+      <line x1={rx + rw + sweep * 0.4} y1={ry + rh} x2={ridgeX2} y2={ridgeY} stroke={ink} strokeWidth="0.45" opacity="0.45" />
+      {/* Curved main ridge beam (正脊) */}
+      <path
+        d={`M ${ridgeX1} ${ridgeY} Q ${(ridgeX1 + ridgeX2) * 0.5} ${ridgeY - 0.8}, ${ridgeX2} ${ridgeY}`}
+        fill="none"
+        stroke={finials ? gold : ink}
+        strokeWidth={finials ? 1.35 : 0.95}
+        strokeLinecap="round"
+      />
+      {/* Golden ridge finials (鴟吻) */}
+      {finials && (
+        <>
+          <circle cx={ridgeX1} cy={ridgeY - 0.6} r="1.25" fill={gold} stroke={ink} strokeWidth="0.4" />
+          <circle cx={ridgeX2} cy={ridgeY - 0.6} r="1.25" fill={gold} stroke={ink} strokeWidth="0.4" />
+        </>
       )}
     </g>
   );
 }
 
-function renderPagoda(x, y, fill, gold, stroke, key) {
+/**
+ * Multi-courtyard residential ward (坊 / Siheyuan block)
+ */
+function renderWardBlock({ ward, palette, isPoverty, isFestival, key }) {
+  const { x, y, w, h, courtyards = 2, roofTone = 'common' } = ward;
+  const roofFill = resolveRoofColor(palette, roofTone, isPoverty);
+  const wallBg = isPoverty ? palette.fieldDry : palette.road;
+  const hallH = Math.min(7.2, Math.max(4.4, h * 0.32));
+  const cols = w > 34 ? Math.min(3, Math.max(2, Math.round(courtyards / 2))) : w > 22 ? 2 : 1;
+  const rows = h > 28 ? 2 : 1;
+  const cellW = (w - 2) / cols;
+  const cellH = (h - 2) / rows;
+  const nodes = [];
+
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const cx = x + 1 + c * cellW;
+      const cy = y + 1 + r * cellH;
+      const pad = 1.1;
+      // Courtyard ground & wall
+      nodes.push(
+        <rect
+          key={`cy-${r}-${c}`}
+          x={cx + pad * 0.4}
+          y={cy + pad * 0.4}
+          width={Math.max(3, cellW - pad * 0.8)}
+          height={Math.max(3, cellH - pad * 0.8)}
+          fill={wallBg}
+          stroke={palette.wallShadow}
+          strokeWidth="0.4"
+          opacity="0.92"
+        />
+      );
+      // North main hall roof
+      nodes.push(
+        renderHipGableRoof({
+          x: cx + pad,
+          y: cy + pad * 0.8,
+          w: Math.max(4, cellW - pad * 2),
+          h: Math.min(hallH, Math.max(3, cellH * 0.42)),
+          roofFill,
+          ink: palette.ink,
+          gold: palette.roofGold,
+          opacity: isPoverty ? 0.72 : 0.94,
+          key: `nr-${r}-${c}`,
+        })
+      );
+      // South secondary hall if tall enough
+      if (cellH >= 14) {
+        nodes.push(
+          renderHipGableRoof({
+            x: cx + pad + 0.6,
+            y: cy + cellH - Math.min(hallH * 0.75, 4.6) - pad * 0.6,
+            w: Math.max(3.6, cellW - pad * 2 - 1.2),
+            h: Math.min(hallH * 0.72, 4.4),
+            roofFill: resolveRoofColor(palette, 'common', isPoverty),
+            ink: palette.ink,
+            gold: palette.roofGold,
+            opacity: isPoverty ? 0.66 : 0.86,
+            key: `sr-${r}-${c}`,
+          })
+        );
+      }
+      // Subtle courtyard pine/lantern dot
+      if (cellW >= 12 && cellH >= 14) {
+        nodes.push(
+          <circle
+            key={`ct-${r}-${c}`}
+            cx={cx + cellW * 0.5}
+            cy={cy + cellH * 0.54}
+            r="1.15"
+            fill={isFestival ? '#f5b242' : palette.tree}
+            opacity={isFestival ? 0.95 : 0.55}
+          />
+        );
+      }
+    }
+  }
+
   return (
-    <g key={key} transform={`translate(${x}, ${y})`}>
-      <rect x="-5" y="-5" width="10" height="10" fill={fill} stroke={stroke} strokeWidth="0.7" />
-      <rect x="-3.2" y="-3.2" width="6.4" height="6.4" fill="#fcf6e8" opacity="0.3" />
-      <circle cx="0" cy="0" r="2" fill={gold} stroke={stroke} strokeWidth="0.5" />
+    <g key={key}>
+      <rect
+        x={x + 0.9}
+        y={y + 1.1}
+        width={w}
+        height={h}
+        fill={palette.ink}
+        opacity="0.14"
+      />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx="0.8"
+        fill={palette.wallTop}
+        stroke={palette.ink}
+        strokeWidth="0.55"
+        opacity="0.9"
+      />
+      {nodes}
     </g>
   );
 }
 
-function renderTree(x, y, palette, isBare, key) {
+/**
+ * Imperial Palace complex (grand, wing, terrace, island)
+ */
+function renderPalace({ palace, palette, isPoverty, forbiddenGlow, key }) {
+  const { x, y, w, h, style = 'grand', roofColor = 'gold' } = palace;
+  const roofFill = resolveRoofColor(palette, roofColor, isPoverty);
+  const isGrand = style === 'grand' || style === 'terrace';
+
+  return (
+    <g key={key}>
+      {forbiddenGlow && style === 'grand' && (
+        <ellipse
+          cx={x + w * 0.5}
+          cy={y + h * 0.5}
+          rx={w * 0.78}
+          ry={h * 0.78}
+          fill={palette.roofGold}
+          opacity="0.34"
+          className="map-forbidden-aura"
+        />
+      )}
+
+      {/* Island earthen base */}
+      {style === 'island' && (
+        <ellipse
+          cx={x + w * 0.5}
+          cy={y + h * 0.5}
+          rx={w * 0.72}
+          ry={h * 0.68}
+          fill={palette.field}
+          stroke={palette.waterDeep}
+          strokeWidth="1"
+        />
+      )}
+
+      {/* Stepped marble terrace platform */}
+      <rect
+        x={x + 1.6}
+        y={y + 2}
+        width={w}
+        height={h}
+        fill={palette.ink}
+        opacity="0.22"
+      />
+      <rect
+        x={x - (isGrand ? 3 : 1)}
+        y={y - (isGrand ? 2.5 : 1)}
+        width={w + (isGrand ? 6 : 2)}
+        height={h + (isGrand ? 5 : 2)}
+        rx="1.2"
+        fill="#f7f0df"
+        stroke={palette.wall}
+        strokeWidth="0.85"
+      />
+      {isGrand && (
+        <rect
+          x={x - 1}
+          y={y - 0.8}
+          width={w + 2}
+          height={h + 1.6}
+          fill="none"
+          stroke={palette.roofGold}
+          strokeWidth="0.65"
+          opacity="0.7"
+        />
+      )}
+
+      {/* Main imperial roof */}
+      {renderHipGableRoof({
+        x: x + 2,
+        y: y + 2,
+        w: w - 4,
+        h: h * (isGrand ? 0.48 : 0.66),
+        roofFill,
+        ink: palette.ink,
+        gold: palette.roofGold,
+        finials: true,
+        key: `${key}-main`,
+      })}
+
+      {/* Flanking courtyard wing & southern gate hall for grand palaces */}
+      {isGrand && h >= 24 && (
+        <>
+          <rect
+            x={x + w * 0.22}
+            y={y + h * 0.58}
+            width={w * 0.56}
+            height={h * 0.14}
+            fill={palette.accent}
+            opacity="0.22"
+          />
+          {renderHipGableRoof({
+            x: x + w * 0.16,
+            y: y + h * 0.68,
+            w: w * 0.68,
+            h: Math.max(5.5, h * 0.24),
+            roofFill: resolveRoofColor(palette, 'primary', isPoverty),
+            ink: palette.ink,
+            gold: palette.roofGold,
+            finials: true,
+            key: `${key}-front`,
+          })}
+        </>
+      )}
+
+      {/* Terrace steps */}
+      {isGrand && (
+        <g stroke={palette.wallShadow} strokeWidth="0.5" opacity="0.65">
+          <line x1={x + w * 0.42} y1={y + h + 0.5} x2={x + w * 0.58} y2={y + h + 0.5} />
+          <line x1={x + w * 0.42} y1={y + h + 2} x2={x + w * 0.58} y2={y + h + 2} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/**
+ * Distinct historical monuments: pagoda, altar, observatory, drumtower, stupa, temple
+ */
+function renderMonument({ monument, palette, isPoverty, key }) {
+  const { type, x, y, scale = 1 } = monument;
+  const roof = resolveRoofColor(palette, 'primary', isPoverty);
+  const roofAlt = resolveRoofColor(palette, 'secondary', isPoverty);
+
+  if (type === 'altar') {
+    // Circular Ming Temple of Heaven (天壇)
+    return (
+      <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+        <circle cx="1.2" cy="1.8" r="14" fill={palette.ink} opacity="0.22" />
+        <circle cx="0" cy="0" r="13.5" fill="#f7f2e8" stroke={palette.wall} strokeWidth="0.9" />
+        <circle cx="0" cy="0" r="10.2" fill="#e9e1d2" stroke={palette.wallShadow} strokeWidth="0.55" />
+        <circle cx="0" cy="0" r="7.4" fill={palette.roofPrimary} stroke={palette.roofGold} strokeWidth="1" />
+        <circle cx="0" cy="0" r="4.2" fill={darkenHex(palette.roofPrimary, 0.2)} stroke={palette.roofGold} strokeWidth="0.7" />
+        <circle cx="0" cy="0" r="1.8" fill={palette.roofGold} />
+      </g>
+    );
+  }
+
+  if (type === 'stupa') {
+    // Yuan White Dagoba Stupa (白塔)
+    return (
+      <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+        <ellipse cx="1.5" cy="4.5" rx="8.5" ry="4" fill={palette.ink} opacity="0.22" />
+        <rect x="-7" y="1" width="14" height="5" fill="#e8dfd0" stroke={palette.ink} strokeWidth="0.6" />
+        <path
+          d="M -5.5 1 C -6.8 -5.5, -3.5 -9.5, 0 -10.5 C 3.5 -9.5, 6.8 -5.5, 5.5 1 Z"
+          fill="#fbf8f2"
+          stroke={palette.ink}
+          strokeWidth="0.65"
+        />
+        <rect x="-2" y="-13" width="4" height="3" fill={palette.roofGold} stroke={palette.ink} strokeWidth="0.45" />
+        <line x1="0" y1="-13" x2="0" y2="-16.5" stroke={palette.roofGold} strokeWidth="1.2" />
+        <circle cx="0" cy="-16.8" r="1.3" fill={palette.roofGold} />
+      </g>
+    );
+  }
+
+  if (type === 'observatory') {
+    return (
+      <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+        <circle cx="1" cy="1.6" r="9.5" fill={palette.ink} opacity="0.2" />
+        <circle cx="0" cy="0" r="9.2" fill="#f3ebd8" stroke={palette.wall} strokeWidth="1" />
+        <circle cx="0" cy="0" r="6.2" fill="none" stroke={palette.roofGold} strokeWidth="1.2" />
+        <ellipse cx="0" cy="0" rx="6.2" ry="2.6" fill="none" stroke={palette.roofGold} strokeWidth="0.9" transform="rotate(-32)" />
+        <ellipse cx="0" cy="0" rx="6.2" ry="2.6" fill="none" stroke={palette.accent} strokeWidth="0.7" transform="rotate(38)" />
+        <circle cx="0" cy="0" r="1.8" fill={palette.accent} />
+      </g>
+    );
+  }
+
+  if (type === 'drumtower') {
+    return (
+      <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+        <rect x="-7.5" y="-5.5" width="17" height="14" fill={palette.ink} opacity="0.24" />
+        <rect x="-8" y="-3" width="16" height="9" fill={palette.wall} stroke={palette.ink} strokeWidth="0.65" />
+        <path d="M -3 6 L -3 1 Q 0 -1.5, 3 1 L 3 6 Z" fill={palette.ink} opacity="0.7" />
+        {renderHipGableRoof({
+          x: -9.5,
+          y: -7.5,
+          w: 19,
+          h: 6.2,
+          roofFill: roofAlt,
+          ink: palette.ink,
+          gold: palette.roofGold,
+          finials: true,
+          key: `${key}-dtr1`,
+        })}
+        {renderHipGableRoof({
+          x: -6.8,
+          y: -11.5,
+          w: 13.6,
+          h: 4.8,
+          roofFill: roof,
+          ink: palette.ink,
+          gold: palette.roofGold,
+          finials: true,
+          key: `${key}-dtr2`,
+        })}
+      </g>
+    );
+  }
+
+  if (type === 'temple') {
+    return (
+      <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+        <rect x="-9" y="-6" width="18" height="14" fill="#f3ebda" stroke={palette.wall} strokeWidth="0.7" />
+        {renderHipGableRoof({
+          x: -7.5,
+          y: -5,
+          w: 15,
+          h: 6.5,
+          roofFill: roof,
+          ink: palette.ink,
+          gold: palette.roofGold,
+          finials: true,
+          key: `${key}-tmr`,
+        })}
+        <circle cx="0" cy="4.6" r="1.5" fill={palette.roofGold} stroke={palette.ink} strokeWidth="0.4" />
+      </g>
+    );
+  }
+
+  // Default: Multi-tiered Pagoda (寶塔)
+  return (
+    <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+      <ellipse cx="1.8" cy="6.2" rx="8.5" ry="3.2" fill={palette.ink} opacity="0.24" />
+      <rect x="-7" y="2.8" width="14" height="3.2" fill={palette.wallTop} stroke={palette.ink} strokeWidth="0.55" />
+      {/* Tier 1 */}
+      <polygon points="-9,3 9,3 6.2,-1.5 -6.2,-1.5" fill={roof} stroke={palette.ink} strokeWidth="0.55" />
+      <rect x="-4.5" y="-4" width="9" height="2.6" fill="#f6efe0" stroke={palette.ink} strokeWidth="0.45" />
+      {/* Tier 2 */}
+      <polygon points="-7.2,-3.8 7.2,-3.8 4.8,-7.6 -4.8,-7.6" fill={roofAlt} stroke={palette.ink} strokeWidth="0.55" />
+      <rect x="-3.2" y="-9.8" width="6.4" height="2.3" fill="#f6efe0" stroke={palette.ink} strokeWidth="0.4" />
+      {/* Tier 3 */}
+      <polygon points="-5.4,-9.5 5.4,-9.5 2.8,-13.2 -2.8,-13.2" fill={roof} stroke={palette.ink} strokeWidth="0.5" />
+      {/* Golden spire */}
+      <line x1="0" y1="-13.2" x2="0" y2="-17.5" stroke={palette.roofGold} strokeWidth="1.2" />
+      <circle cx="0" cy="-17.8" r="1.4" fill={palette.roofGold} stroke={palette.ink} strokeWidth="0.35" />
+    </g>
+  );
+}
+
+/**
+ * Bustling enclosed market (東市 / 西市)
+ */
+function renderMarket({ market, palette, isPoverty, isFestival, key }) {
+  const { x, y, w, h, stalls = 4 } = market;
+  const awningPalette = isFestival
+    ? ['#c6332a', '#d89b2c', '#2a6f59', '#b94b2a']
+    : isPoverty
+      ? ['#9d9486', '#8d8476']
+      : [palette.roofPrimary, palette.roofSecondary, palette.roofGold];
+
+  const stallCols = Math.min(stalls, Math.max(2, Math.floor((w - 6) / 7)));
+  const stallW = (w - 8) / stallCols;
+  const stallNodes = [];
+  for (let i = 0; i < stallCols; i += 1) {
+    const color = awningPalette[i % awningPalette.length];
+    stallNodes.push(
+      <rect
+        key={`st-n-${i}`}
+        x={x + 4 + i * stallW + 0.6}
+        y={y + 3}
+        width={Math.max(2.5, stallW - 1.2)}
+        height={Math.min(5.2, h * 0.24)}
+        fill={color}
+        stroke={palette.ink}
+        strokeWidth="0.35"
+        opacity={isPoverty ? 0.45 : 0.9}
+      />
+    );
+    if (!isPoverty && h >= 20) {
+      stallNodes.push(
+        <rect
+          key={`st-s-${i}`}
+          x={x + 4 + i * stallW + 0.6}
+          y={y + h - 3 - Math.min(5.2, h * 0.24)}
+          width={Math.max(2.5, stallW - 1.2)}
+          height={Math.min(5.2, h * 0.24)}
+          fill={awningPalette[(i + 1) % awningPalette.length]}
+          stroke={palette.ink}
+          strokeWidth="0.35"
+          opacity="0.88"
+        />
+      );
+    }
+  }
+
+  return (
+    <g key={key}>
+      <rect x={x + 1} y={y + 1.2} width={w} height={h} fill={palette.ink} opacity="0.14" />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        fill={isPoverty ? palette.fieldDry : palette.paperTop}
+        stroke={palette.accent}
+        strokeWidth="0.95"
+      />
+      <rect
+        x={x + 2}
+        y={y + h * 0.42}
+        width={w - 4}
+        height={h * 0.16}
+        fill={palette.road}
+        opacity="0.9"
+      />
+      {stallNodes}
+    </g>
+  );
+}
+
+/**
+ * Arched wooden/stone bridge with shadow and parapet railings
+ */
+function renderBridge({ bridge, palette, key }) {
+  const { x, y, angle = 0, length = 24, width = 11, arched = false } = bridge;
+  const hw = length * 0.5;
+  const hh = width * 0.5;
+  // capitalMaps.js stores the local waterway tangent angle; rotate +90deg so the deck spans across the river
+  return (
+    <g key={key} transform={`translate(${x}, ${y}) rotate(${angle + 90})`}>
+      <rect x={-hw + 1.2} y={-hh + 2.2} width={length} height={width} rx="1.4" fill={palette.waterDeep} opacity="0.5" />
+      <rect
+        x={-hw}
+        y={-hh}
+        width={length}
+        height={width}
+        rx={arched ? 2.4 : 0.8}
+        fill={palette.wallTop}
+        stroke={palette.ink}
+        strokeWidth="0.7"
+      />
+      <line x1={-hw + 1} y1={-hh + 1.4} x2={hw - 1} y2={-hh + 1.4} stroke={palette.paperTop} strokeWidth="0.9" opacity="0.88" />
+      <line x1={-hw + 1} y1={hh - 1.4} x2={hw - 1} y2={hh - 1.4} stroke={palette.paperTop} strokeWidth="0.9" opacity="0.88" />
+      {arched && (
+        <path
+          d={`M ${-hw * 0.65} ${-hh + 2} Q 0 ${-hh - 1.8}, ${hw * 0.65} ${-hh + 2}`}
+          fill="none"
+          stroke={palette.roofSecondary}
+          strokeWidth="1.2"
+        />
+      )}
+      <line x1={-hw + 2} y1={0} x2={hw - 2} y2={0} stroke={palette.ink} strokeWidth="0.4" strokeDasharray="2 2" opacity="0.42" />
+    </g>
+  );
+}
+
+function renderTree(tree, palette, isBare, key) {
+  const { x, y, r = 4.6 } = tree;
   if (isBare) {
     return (
-      <g key={key} stroke={palette.ink} strokeWidth="0.7" opacity="0.55">
-        <line x1={x} y1={y + 3} x2={x} y2={y - 2} />
-        <line x1={x} y1={y} x2={x - 2.4} y2={y - 2.5} />
-        <line x1={x} y1={y + 0.5} x2={x + 2.2} y2={y - 2} />
+      <g key={key} stroke={palette.ink} strokeWidth="0.85" strokeLinecap="round" opacity="0.6">
+        <line x1={x} y1={y + r * 0.8} x2={x} y2={y - r * 0.55} />
+        <line x1={x} y1={y + r * 0.1} x2={x - r * 0.62} y2={y - r * 0.65} />
+        <line x1={x} y1={y + r * 0.2} x2={x + r * 0.58} y2={y - r * 0.45} />
       </g>
     );
   }
   return (
     <g key={key}>
-      <circle cx={x + 0.8} cy={y + 0.8} r="3.6" fill={palette.treeDark} opacity="0.36" />
-      <circle cx={x} cy={y} r="3.4" fill={palette.tree} opacity="0.88" />
-      <circle cx={x - 0.9} cy={y - 0.9} r="1.4" fill={palette.paperTop} opacity="0.24" />
+      <circle cx={x + 1.1} cy={y + 1.4} r={r} fill={palette.treeDark} opacity="0.34" />
+      <circle cx={x} cy={y} r={r} fill={palette.tree} opacity="0.9" />
+      <circle cx={x - r * 0.28} cy={y - r * 0.28} r={r * 0.48} fill="#e8f2d8" opacity="0.22" />
+      <circle cx={x + r * 0.35} cy={y + r * 0.2} r={r * 0.42} fill={palette.treeDark} opacity="0.28" />
     </g>
   );
 }
 
-function renderSmokePlume(x, y, key, dark = true) {
+function renderSmokePlume(x, y, key, dark = true, scale = 1) {
   return (
-    <g key={key} className="map-smoke-plume" transform={`translate(${x}, ${y})`}>
-      <circle cx="0" cy="0" r="3.8" fill={dark ? '#2b241f' : '#574e47'} opacity="0.52" />
-      <circle cx="3" cy="-5" r="4.8" fill={dark ? '#3d342d' : '#6f655c'} opacity="0.4" />
-      <circle cx="-1" cy="-10" r="5.6" fill={dark ? '#4d443c' : '#857b72'} opacity="0.26" />
+    <g key={key} transform={`translate(${x}, ${y}) scale(${scale})`}>
+      <g className="map-smoke-plume">
+        <circle cx="0" cy="0" r="6" fill={dark ? '#28211c' : '#574e47'} opacity="0.56" />
+        <circle cx="4.5" cy="-8" r="7.5" fill={dark ? '#3c322b' : '#70655d'} opacity="0.44" />
+        <circle cx="-2" cy="-16" r="9" fill={dark ? '#544a42' : '#8a7f76'} opacity="0.3" />
+      </g>
+    </g>
+  );
+}
+
+function renderJunk(x, y, angle, palette, isDiplomatic, key) {
+  const safeY = Math.max(22, Math.min(344, y));
+  const sc = isDiplomatic ? (y < 36 ? 0.88 : 1.05) : 0.82;
+  return (
+    <g key={key} transform={`translate(${x}, ${safeY}) rotate(${angle}) scale(${sc})`}>
+      {/* Water wake */}
+      <ellipse cx="0" cy="2.6" rx="13" ry="3.2" fill={palette.waterFoam} opacity="0.45" />
+      {/* Curved junk hull */}
+      <path
+        d="M -12 0 L -8 4.2 L 8 4.2 L 13 -1.2 L 9 0.8 L -7 0.8 Z"
+        fill="#4f2d1c"
+        stroke={palette.ink}
+        strokeWidth="0.7"
+      />
+      {/* Main ribbed fan sail */}
+      <path
+        d="M -2 0.4 L -2 -14 C 5 -13, 8.5 -7, 6.5 -0.2 Z"
+        fill={isDiplomatic ? '#fcf2dc' : '#b83226'}
+        stroke={palette.ink}
+        strokeWidth="0.65"
+      />
+      <line x1="-1.5" y1="-10" x2="6" y2="-9" stroke={palette.ink} strokeWidth="0.45" opacity="0.55" />
+      <line x1="-1.5" y1="-6.5" x2="7.2" y2="-5.8" stroke={palette.ink} strokeWidth="0.45" opacity="0.55" />
+      <line x1="-1.5" y1="-3" x2="6.8" y2="-2.8" stroke={palette.ink} strokeWidth="0.45" opacity="0.55" />
+      {/* Fore sail */}
+      <path
+        d="M 5.5 -0.5 L 5.5 -9.5 C 10 -8.5, 11.8 -4.2, 10.2 -0.5 Z"
+        fill={isDiplomatic ? '#e8c477' : '#f7ead0'}
+        stroke={palette.ink}
+        strokeWidth="0.55"
+      />
+      {/* Mast pennant */}
+      <path
+        d="M -2 -14 L -8 -12.5 L -2 -11 Z"
+        fill={isDiplomatic ? palette.roofGold : palette.accent}
+      />
+    </g>
+  );
+}
+
+function renderCaravel(x, y, angle, palette) {
+  const safeY = Math.max(28, Math.min(340, y));
+  const sc = y < 36 ? 0.86 : 1;
+  return (
+    <g transform={`translate(${x}, ${safeY}) rotate(${angle}) scale(${sc})`}>
+      <g className="map-ship-bob">
+        {/* Water reflection / wake */}
+        <ellipse cx="0" cy="4.2" rx="18" ry="4" fill={palette.waterFoam} opacity="0.52" />
+        {/* Dark oak European galleon hull */}
+        <path
+          d="M -16 -2 L -13 4.5 L 11 4.5 L 17 -1.5 L 12 0 L -11 -1 Z"
+          fill="#4b2f1f"
+          stroke="#1b120b"
+          strokeWidth="0.85"
+        />
+        {/* Raised stern quarterdeck */}
+        <rect x="-15.5" y="-5" width="7" height="4" fill="#683e26" stroke="#1b120b" strokeWidth="0.65" />
+        {/* Three masts */}
+        <line x1="-7" y1="0" x2="-7" y2="-16" stroke="#2c1b10" strokeWidth="1.2" />
+        <line x1="2" y1="0" x2="2" y2="-21" stroke="#2c1b10" strokeWidth="1.4" />
+        <line x1="10" y1="0" x2="10" y2="-15" stroke="#2c1b10" strokeWidth="1.1" />
+        {/* Square billowed white sails */}
+        <path d="M -2.5 -17.5 Q 5.5 -14.5, 6.2 -7.5 L -2.5 -7.5 Q -1.5 -13, -2.5 -17.5 Z" fill="#fcfaf4" stroke="#3c3024" strokeWidth="0.65" />
+        <path d="M -10 -13.5 Q -4.2 -11.5, -3.8 -6 L -10 -6 Z" fill="#f7f3ea" stroke="#3c3024" strokeWidth="0.6" />
+        <path d="M 7.2 -13 Q 12.2 -11, 12.8 -6.2 L 7.2 -6.2 Z" fill="#fcfaf4" stroke="#3c3024" strokeWidth="0.55" />
+        {/* Subtle cross mark on main sail */}
+        <path d="M 2 -14.8 L 2 -9.8 M -0.2 -12.3 L 4.2 -12.3" stroke="#b82c24" strokeWidth="1" />
+        {/* Rigging lines */}
+        <line x1="-7" y1="-15" x2="2" y2="-20" stroke="#2a2018" strokeWidth="0.4" opacity="0.55" />
+        <line x1="2" y1="-20" x2="10" y2="-14" stroke="#2a2018" strokeWidth="0.4" opacity="0.55" />
+        {/* Crimson / orange diplomatic pennants */}
+        <path d="M 2 -21 L 9 -19.5 L 2 -18 Z" fill="#c93622" />
+        <path d="M -7 -16 L -1.5 -15 L -7 -14 Z" fill="#e07422" />
+      </g>
+    </g>
+  );
+}
+
+/**
+ * Traditional Chinese fretwork (回紋 / huiwen) corner ornament
+ */
+function renderFretCorner(position, strokeColor) {
+  const transforms = {
+    tl: 'translate(2, 2)',
+    tr: 'translate(358, 2) scale(-1, 1)',
+    bl: 'translate(2, 358) scale(1, -1)',
+    br: 'translate(358, 358) scale(-1, -1)',
+  };
+  return (
+    <g key={`fc-${position}`} transform={transforms[position]} fill="none" stroke={strokeColor} strokeWidth="1.35" opacity="0.78">
+      <path d="M 0 22 L 0 0 L 22 0" />
+      <path d="M 4 17 L 4 4 L 17 4 L 17 10 L 10 10 L 10 7 L 13 7" strokeWidth="0.95" />
     </g>
   );
 }
@@ -588,736 +707,1144 @@ export function CapitalMap({
   compact = false,
 }) {
   const uid = useId().replace(/:/g, '');
-  const config = CAPITAL_CONFIGS[dynastyId] || CAPITAL_CONFIGS.han;
-  const stage = getGrowthStage(dynastyYear);
+  const bp = CAPITAL_BLUEPRINTS[dynastyId] || CAPITAL_BLUEPRINTS.han;
+  const stage = getCapitalGrowthStage(dynastyYear);
 
-  const flagSet = useMemo(() => new Set(Array.isArray(flags) ? flags : []), [flags]);
-
-  const conditions = useMemo(
-    () => detectMapConditions({ flags, activeCrises, currentCard }),
-    [flags, activeCrises, currentCard]
+  const scene = useMemo(
+    () =>
+      detectCapitalScene({
+        dynastyId,
+        dynastyYear,
+        stats,
+        flags,
+        activeCrises,
+        currentCard,
+      }),
+    [dynastyId, dynastyYear, stats, flags, activeCrises, currentCard]
   );
 
-  const hasAnyDisaster =
-    conditions.war ||
-    conditions.coup ||
-    conditions.famine ||
-    conditions.plague ||
-    conditions.flood ||
-    conditions.fire ||
-    conditions.omen;
-
-  const badge = getPrimaryBadge(conditions);
-  const { palette } = config;
+  const { palette, waterways, walls, avenues, eventAnchors } = bp;
+  const { effects, landmarks, ribbon, diplomacyType, severity } = scene;
   const tier = stage.tier;
 
-  // Slightly enrich roof density when treasury/people are thriving
-  const avgStat =
-    ((stats?.ceu ?? 50) + (stats?.povo ?? 50) + (stats?.exercito ?? 50) + (stats?.tesouro ?? 50)) / 4;
-  const showFestiveLanterns = (conditions.prosperity || avgStat >= 68) && !hasAnyDisaster;
+  const effectiveRiverWidth = effects.famine
+    ? Math.max(8, waterways.main.width * 0.56)
+    : effects.flood
+      ? waterways.main.width * 1.48
+      : waterways.main.width;
 
-  const effectiveRiverWidth = conditions.famine
-    ? Math.max(4, config.riverWidth * 0.55)
-    : conditions.flood
-      ? config.riverWidth * 1.45
-      : config.riverWidth;
+  const waterFill = effects.famine
+    ? '#a4aa96'
+    : effects.flood
+      ? '#446a87'
+      : palette.water;
 
-  const waterFill = conditions.famine ? '#a3ab9a' : conditions.flood ? '#456a82' : palette.water;
-  const blockFill = conditions.poverty ? '#cbc2b2' : palette.road;
-  const roofColor = conditions.poverty ? palette.roofSoft : palette.roof;
+  const waterEdgeFill = effects.famine ? '#7f8371' : palette.waterDeep;
+
+  const hasDisaster =
+    effects.war ||
+    effects.coup ||
+    effects.famine ||
+    effects.locusts ||
+    effects.flood ||
+    effects.storm ||
+    effects.fire ||
+    effects.plague ||
+    effects.omen ||
+    effects.comet;
 
   const rootClass = [
     'capital-map-block',
     compact ? 'capital-map-block--mobile' : '',
-    hasAnyDisaster ? 'has-disaster' : '',
+    hasDisaster ? 'has-disaster' : '',
+    effects.festival && !hasDisaster ? 'has-festival' : '',
+    `severity--${severity}`,
   ]
     .filter(Boolean)
     .join(' ');
 
-  const ariaLabel = badge
-    ? `Mapa aéreo da capital ${config.name}, estágio ${stage.fullLabel}, condição: ${badge.label}`
-    : `Mapa aéreo da capital ${config.name}, estágio ${stage.fullLabel}`;
+  const ariaLabel = ribbon
+    ? `Mapa aéreo da capital ${bp.name}, estágio ${stage.fullLabel}, evento: ${ribbon.label}`
+    : `Mapa aéreo da capital ${bp.name}, estágio ${stage.fullLabel}`;
+
+  const tierList = [0, 1, 2, 3, 4, 5, 6, 7];
+  const activeTiers = tierList.filter((t) => t <= tier);
+  const palaceCenter = eventAnchors?.palaceCenter || [180, 180];
+  const firePt = eventAnchors?.fireDistrict || [220, 150];
+  const refugePt = eventAnchors?.refugeeCamp || [60, 290];
+  const coupPt = eventAnchors?.coupOrigin || [180, 310];
+  const gatePt = eventAnchors?.diplomacyGate || [180, 292];
+  const harborShip = eventAnchors?.harborShip || waterways.harborPoint || { x: 84, y: 278, angle: -24 };
 
   return (
     <figure className={rootClass} aria-label={ariaLabel}>
       <div className="capital-map-header">
-        <span className="capital-map-title">
-          {config.name}
-          <span className="capital-map-hanzi" aria-hidden="true">
-            {config.hanzi}
+        <div className="capital-map-id">
+          <span className="capital-map-title">
+            {bp.name}
+            <span className="capital-map-hanzi" aria-hidden="true">
+              {bp.hanzi}
+            </span>
           </span>
-        </span>
-        <span className="capital-map-stage">{stage.label}</span>
+          <span className="capital-map-stage">
+            {toRomanTier(tier)} · {stage.shortLabel}
+          </span>
+        </div>
+        <div
+          className="capital-growth-pips"
+          aria-hidden="true"
+        >
+          {CAPITAL_GROWTH_STAGES.map((s) => (
+            <span
+              key={s.tier}
+              className={`capital-growth-pip${s.tier <= tier ? ' is-built' : ''}${s.tier === tier ? ' is-current' : ''}`}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="capital-map-frame">
         <svg
           className="capital-map-svg"
-          viewBox="0 0 220 220"
+          viewBox="0 0 360 360"
           role="img"
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id={`map-paper-${uid}`} x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={`map-paper-lin-${uid}`} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor={palette.paperTop} />
+              <stop offset="52%" stopColor={palette.paperMid} />
               <stop offset="100%" stopColor={palette.paperBot} />
             </linearGradient>
+            <radialGradient id={`map-paper-rad-${uid}`} cx="50%" cy="48%" r="72%">
+              <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.28" />
+              <stop offset="72%" stopColor={palette.paperMid} stopOpacity="0" />
+              <stop offset="100%" stopColor={palette.ink} stopOpacity="0.16" />
+            </radialGradient>
+            <radialGradient id={`map-fire-glow-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff0a6" stopOpacity="0.95" />
+              <stop offset="40%" stopColor="#f37c21" stopOpacity="0.65" />
+              <stop offset="76%" stopColor="#b82318" stopOpacity="0.25" />
+              <stop offset="100%" stopColor="#b82318" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id={`map-comet-tail-${uid}`} cx="18%" cy="50%" r="82%">
+              <stop offset="0%" stopColor="#fff6cf" stopOpacity="0.95" />
+              <stop offset="40%" stopColor="#e6a944" stopOpacity="0.52" />
+              <stop offset="100%" stopColor="#e6a944" stopOpacity="0" />
+            </radialGradient>
             <pattern
               id={`map-grid-${uid}`}
-              width="20"
-              height="20"
+              width="24"
+              height="24"
               patternUnits="userSpaceOnUse"
             >
               <path
-                d="M 20 0 L 0 0 0 20"
+                d="M 24 0 L 0 0 0 24"
                 fill="none"
                 stroke={palette.ink}
-                strokeWidth="0.35"
-                opacity="0.08"
+                strokeWidth="0.45"
+                opacity="0.085"
               />
+              <circle cx="0" cy="0" r="0.65" fill={palette.ink} opacity="0.12" />
             </pattern>
             <clipPath id={`map-clip-${uid}`}>
-              <rect x="0" y="0" width="220" height="220" />
+              <rect x="0" y="0" width="360" height="360" />
             </clipPath>
           </defs>
 
           <g clipPath={`url(#map-clip-${uid})`}>
-            {/* Base Parchment & Subtle Survey Grid */}
-            <rect x="0" y="0" width="220" height="220" fill={`url(#map-paper-${uid})`} />
-            <rect x="0" y="0" width="220" height="220" fill={`url(#map-grid-${uid})`} />
+            {/* 1. Aged Silk/Rice Paper Base + Survey Grid */}
+            <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-lin-${uid})`} />
+            <rect x="0" y="0" width="360" height="360" fill={`url(#map-grid-${uid})`} />
+            <rect x="0" y="0" width="360" height="360" fill={`url(#map-paper-rad-${uid})`} />
 
-            {/* Background Rolling Sumi-e Hills */}
-            <path
-              d="M -6 14 Q 24 0, 56 12 Q 82 2, 108 12"
-              fill="none"
-              stroke={palette.wallLight}
-              strokeWidth="1.2"
-              opacity="0.32"
-            />
-            <path
-              d="M 148 16 Q 178 4, 212 14"
-              fill="none"
-              stroke={palette.wallLight}
-              strokeWidth="1.2"
-              opacity="0.32"
-            />
-            <path
-              d="M -6 196 Q 28 184, 58 202"
-              fill="none"
-              stroke={palette.wallLight}
-              strokeWidth="1.1"
-              opacity="0.26"
-            />
-            <path
-              d="M 164 202 Q 192 186, 224 200"
-              fill="none"
-              stroke={palette.wallLight}
-              strokeWidth="1.1"
-              opacity="0.26"
-            />
-
-            {/* Arid Famine Wash */}
-            {conditions.famine && (
-              <rect
-                x="0"
-                y="0"
-                width="220"
-                height="220"
-                fill="#b88d44"
-                opacity="0.22"
-              />
-            )}
-
-            {/* Rural Field Patches (Outer Ring) */}
-            <g opacity={conditions.famine ? 0.35 : 0.55}>
-              <rect x="8" y="42" width="22" height="14" rx="1" fill={palette.field} stroke={palette.ink} strokeWidth="0.3" />
-              <rect x="190" y="40" width="22" height="14" rx="1" fill={palette.field} stroke={palette.ink} strokeWidth="0.3" />
-              <rect x="10" y="160" width="20" height="16" rx="1" fill={palette.field} stroke={palette.ink} strokeWidth="0.3" />
-              <rect x="190" y="160" width="20" height="16" rx="1" fill={palette.field} stroke={palette.ink} strokeWidth="0.3" />
+            {/* 2. Sumi-e Layered Mountain Washes */}
+            <g className="map-mountains">
+              {(bp.mountains || []).map((m, idx) => (
+                <g key={`mnt-${idx}`}>
+                  <path
+                    d={m.d}
+                    fill={palette.mountain}
+                    opacity={(m.opacity ?? 0.35) * 0.42}
+                  />
+                  <path
+                    d={m.d}
+                    fill="none"
+                    stroke={palette.mountain}
+                    strokeWidth="1.5"
+                    opacity={Math.min(0.68, (m.opacity ?? 0.35) * 1.15)}
+                  />
+                </g>
+              ))}
             </g>
 
-            {/* Primary River / Canal */}
-            <path
-              d={config.riverPath}
-              fill="none"
-              stroke={palette.waterDeep}
-              strokeWidth={effectiveRiverWidth + 2}
-              strokeLinecap="round"
-              opacity="0.55"
-            />
-            <path
-              d={config.riverPath}
-              fill="none"
-              stroke={waterFill}
-              strokeWidth={effectiveRiverWidth}
-              strokeLinecap="round"
-            />
-            {config.riverAlt && (
+            {/* 3. Arid Famine Wash & Soil Fissures */}
+            {effects.famine && (
+              <rect x="0" y="0" width="360" height="360" fill="#b48636" opacity="0.22" />
+            )}
+
+            {/* 4. Agricultural Field Plots with Furrows */}
+            {activeTiers.map((t) => {
+              const fields = (bp.fields || []).filter((f) => (f.minTier ?? 0) === t);
+              if (fields.length === 0) return null;
+              return (
+                <g key={`fields-t${t}`} className={t > 0 ? 'capital-layer capital-layer--reveal' : undefined}>
+                  {fields.map((f, idx) => {
+                    const rows = Math.max(2, f.rows || 4);
+                    const step = f.h / rows;
+                    const rowLines = [];
+                    for (let r = 1; r < rows; r += 1) {
+                      rowLines.push(
+                        <line
+                          key={`fl-${r}`}
+                          x1={f.x + 1.5}
+                          y1={f.y + r * step}
+                          x2={f.x + f.w - 1.5}
+                          y2={f.y + r * step}
+                          stroke={effects.famine ? '#7f5e2c' : palette.treeDark}
+                          strokeWidth="0.55"
+                          opacity="0.34"
+                        />
+                      );
+                    }
+                    return (
+                      <g key={`fld-${t}-${idx}`}>
+                        <rect
+                          x={f.x}
+                          y={f.y}
+                          width={f.w}
+                          height={f.h}
+                          rx="1.2"
+                          fill={effects.famine ? palette.fieldDry : palette.field}
+                          stroke={palette.ink}
+                          strokeWidth="0.45"
+                          opacity={effects.famine ? 0.72 : 0.64}
+                        />
+                        {rowLines}
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+            {/* 5. Multi-layered Waterways & River Dikes */}
+            <g className="map-waterways">
+              {/* Outer bank shadow */}
               <path
-                d={config.riverAlt}
+                d={waterways.main.d}
+                fill="none"
+                stroke={waterEdgeFill}
+                strokeWidth={effectiveRiverWidth + 5}
+                strokeLinecap="round"
+                opacity="0.52"
+              />
+              {/* Dikes landmark stone embankments */}
+              {landmarks.dikes && (
+                <path
+                  d={waterways.main.d}
+                  fill="none"
+                  stroke={palette.wall}
+                  strokeWidth={effectiveRiverWidth + 9}
+                  strokeDasharray="10 4"
+                  opacity="0.72"
+                />
+              )}
+              {/* Primary river stream */}
+              <path
+                d={waterways.main.d}
                 fill="none"
                 stroke={waterFill}
-                strokeWidth={conditions.famine ? 5 : 8}
+                strokeWidth={effectiveRiverWidth}
                 strokeLinecap="round"
-                opacity="0.82"
               />
-            )}
-
-            {/* Reinforced River Dikes Landmark */}
-            {flagSet.has('diques_reforcados') && (
+              {/* Subtle animated foam shimmer */}
               <path
-                d={config.riverPath}
+                d={waterways.main.d}
                 fill="none"
-                stroke={palette.wall}
-                strokeWidth={effectiveRiverWidth + 5.5}
-                strokeDasharray="6 3"
-                opacity="0.58"
+                stroke={palette.waterFoam}
+                strokeWidth={Math.max(1.2, effectiveRiverWidth * 0.14)}
+                strokeDasharray="12 18"
+                strokeLinecap="round"
+                className="map-river-shimmer"
+                opacity={effects.famine ? 0.25 : 0.56}
               />
-            )}
 
-            {/* Flood Overflow Wash */}
-            {conditions.flood && (
-              <path
-                d={config.floodZone}
-                fill={palette.waterDeep}
-                opacity="0.38"
-                className="map-flood-wash"
-              />
-            )}
-
-            {/* Secondary Lake / Imperial Pond */}
-            {config.secondaryLake && tier >= 1 && (
-              <path
-                d={config.secondaryLake}
-                fill={waterFill}
-                stroke={palette.waterDeep}
-                strokeWidth="0.9"
-                opacity="0.85"
-              />
-            )}
-
-            {/* Base Dirt Roads (Always visible from Year 1) */}
-            <line
-              x1={config.avenueX}
-              y1="14"
-              x2={config.avenueX}
-              y2="206"
-              stroke={palette.road}
-              strokeWidth={tier >= 2 ? 7 : 4.5}
-              opacity="0.9"
-            />
-            <line
-              x1="14"
-              y1="112"
-              x2="206"
-              y2="112"
-              stroke={palette.road}
-              strokeWidth={tier >= 2 ? 5.2 : 3.2}
-              opacity="0.78"
-            />
-
-            {/* Silk Road Caravan Route Flag */}
-            {flagSet.has('rota_aberta') && (
-              <path
-                d="M 2 112 Q 20 106, 38 112"
-                fill="none"
-                stroke={palette.gold}
-                strokeWidth="2.1"
-                strokeDasharray="3 2.5"
-              />
-            )}
-
-            {/* TIER 0 — Imperial Village Core (Years 1–10) */}
-            <g className="capital-layer capital-layer--reveal">
-              <rect
-                x={config.innerWall.x}
-                y={config.innerWall.y}
-                width={config.innerWall.w}
-                height={config.innerWall.h}
-                fill={palette.paperTop}
-                stroke={palette.wallLight}
-                strokeWidth={tier === 0 ? 1.5 : 2.2}
-                strokeDasharray={tier === 0 ? '4 2' : 'none'}
-              />
-              {renderCourtyardBlock({
-                ...config.palaceMain,
-                fill: '#f7efd9',
-                roofFill: flagSet.has('cidade_proibida') ? palette.gold : roofColor,
-                stroke: palette.ink,
-                key: 'palace-main',
-              })}
-              {/* Inner courtyard dot */}
-              <rect
-                x={config.palaceMain.x + config.palaceMain.w * 0.36}
-                y={config.palaceMain.y + config.palaceMain.h * 0.36}
-                width={config.palaceMain.w * 0.28}
-                height={config.palaceMain.h * 0.28}
-                fill={palette.accent}
-                opacity="0.88"
-              />
-            </g>
-
-            {/* TIER 1 — Citadel, Stone Inner Wall & First Bridge (Years 11–35) */}
-            {tier >= 1 && (
-              <g className="capital-layer capital-layer--reveal">
-                {/* Ming Forbidden City Moat */}
-                {config.hasMoat && (
-                  <rect
-                    x={config.innerWall.x - 4}
-                    y={config.innerWall.y - 4}
-                    width={config.innerWall.w + 8}
-                    height={config.innerWall.h + 8}
+              {/* Secondary waterway if defined */}
+              {waterways.secondary && (
+                <>
+                  <path
+                    d={waterways.secondary.d}
+                    fill="none"
+                    stroke={waterEdgeFill}
+                    strokeWidth={
+                      (effects.famine ? waterways.secondary.width * 0.6 : waterways.secondary.width) + 3
+                    }
+                    strokeLinecap="round"
+                    opacity="0.48"
+                  />
+                  <path
+                    d={waterways.secondary.d}
                     fill="none"
                     stroke={waterFill}
-                    strokeWidth="2.8"
+                    strokeWidth={effects.famine ? waterways.secondary.width * 0.6 : waterways.secondary.width}
+                    strokeLinecap="round"
                   />
-                )}
-                <rect
-                  x={config.innerWall.x}
-                  y={config.innerWall.y}
-                  width={config.innerWall.w}
-                  height={config.innerWall.h}
-                  fill="none"
-                  stroke={palette.wall}
-                  strokeWidth="2.6"
-                />
-                {/* Inner corner watchtowers */}
-                {[
-                  [config.innerWall.x, config.innerWall.y],
-                  [config.innerWall.x + config.innerWall.w, config.innerWall.y],
-                  [config.innerWall.x, config.innerWall.y + config.innerWall.h],
-                  [config.innerWall.x + config.innerWall.w, config.innerWall.y + config.innerWall.h],
-                ].map(([cx, cy], idx) => (
-                  <rect
-                    key={`it-${idx}`}
-                    x={cx - 2.4}
-                    y={cy - 2.4}
-                    width="4.8"
-                    height="4.8"
-                    fill={palette.wall}
-                    stroke={palette.paperTop}
-                    strokeWidth="0.5"
+                  <path
+                    d={waterways.secondary.d}
+                    fill="none"
+                    stroke={palette.waterFoam}
+                    strokeWidth="1.2"
+                    strokeDasharray="10 16"
+                    className="map-river-shimmer"
+                    opacity="0.45"
                   />
-                ))}
-                {/* Primary Bridge */}
-                {config.bridgeCoords[0] && (
-                  <g
-                    transform={`translate(${config.bridgeCoords[0].x}, ${config.bridgeCoords[0].y}) rotate(${config.bridgeCoords[0].angle})`}
-                  >
-                    <rect x="-6" y="-8" width="12" height="16" fill={palette.wallLight} stroke={palette.ink} strokeWidth="0.7" />
-                    <line x1="-2" y1="-8" x2="-2" y2="8" stroke={palette.paperTop} strokeWidth="0.6" />
-                    <line x1="2" y1="-8" x2="2" y2="8" stroke={palette.paperTop} strokeWidth="0.6" />
-                  </g>
-                )}
-                {/* First Residential Blocks */}
-                {config.wards.slice(0, 4).map((ward, idx) =>
-                  renderCourtyardBlock({
-                    ...ward,
-                    fill: blockFill,
-                    roofFill: palette.roofSoft,
-                    stroke: palette.ink,
-                    key: `w1-${idx}`,
-                  })
-                )}
-              </g>
-            )}
+                </>
+              )}
 
-            {/* TIER 2 — Walled City, Markets & First Pagoda (Years 36–80) */}
-            {tier >= 2 && (
-              <g className="capital-layer capital-layer--reveal">
-                <path
-                  d={config.outerWallPath}
-                  fill="none"
-                  stroke={palette.wallLight}
-                  strokeWidth="2.4"
-                  strokeDasharray={tier === 2 ? '8 3' : 'none'}
-                />
-                {config.markets.map((m, idx) => (
-                  <g key={`mkt-${idx}`}>
-                    <rect
-                      x={m.x}
-                      y={m.y}
-                      width={m.w}
-                      height={m.h}
-                      fill={palette.paperTop}
-                      stroke={palette.accent}
-                      strokeWidth="0.9"
+              {/* Imperial lakes & ponds */}
+              {(waterways.lakes || [])
+                .filter((lk) => (lk.minTier ?? 0) <= tier)
+                .map((lk, idx) => (
+                  <g key={`lake-${idx}`} className="capital-layer capital-layer--reveal">
+                    <path
+                      d={lk.d}
+                      fill={waterFill}
+                      stroke={waterEdgeFill}
+                      strokeWidth="1.6"
+                      opacity="0.92"
                     />
-                    <rect x={m.x + 2} y={m.y + 2} width={m.w - 4} height="3.2" fill={palette.roofAlt} opacity="0.82" />
-                    <rect x={m.x + 2} y={m.y + m.h - 5.2} width={m.w - 4} height="3.2" fill={palette.accent} opacity="0.78" />
+                    <path
+                      d={lk.d}
+                      fill="none"
+                      stroke={palette.waterFoam}
+                      strokeWidth="0.9"
+                      strokeDasharray="8 12"
+                      opacity="0.48"
+                    />
                   </g>
                 ))}
-                {config.pagodas[0] &&
-                  renderPagoda(
-                    config.pagodas[0].x,
-                    config.pagodas[0].y,
-                    roofColor,
-                    palette.gold,
-                    palette.ink,
-                    'pg-0'
-                  )}
-                {config.wards.slice(4, 7).map((ward, idx) =>
-                  renderCourtyardBlock({
-                    ...ward,
-                    fill: blockFill,
-                    roofFill: palette.roofAlt,
-                    stroke: palette.ink,
-                    key: `w2-${idx}`,
-                  })
-                )}
-              </g>
-            )}
 
-            {/* TIER 3 — Full Metropolis, Outer Wall & Suburbs (Years 81–160) */}
-            {tier >= 3 && (
-              <g className="capital-layer capital-layer--reveal">
-                <path
-                  d={config.outerWallPath}
-                  fill="none"
-                  stroke={palette.wall}
-                  strokeWidth="3.6"
+              {/* Flood overflow wash & pulsing ripples */}
+              {effects.flood && waterways.floodPath && (
+                <g className="map-flood-layer">
+                  <path
+                    d={waterways.floodPath}
+                    fill="#345b78"
+                    opacity="0.42"
+                    className="map-flood-wash"
+                  />
+                  <ellipse
+                    cx={harborShip.x}
+                    cy={harborShip.y}
+                    rx="20"
+                    ry="8"
+                    fill="none"
+                    stroke={palette.waterFoam}
+                    strokeWidth="1.2"
+                    className="map-ripple"
+                  />
+                </g>
+              )}
+            </g>
+
+            {/* 6. Avenues, Silk Road & Yam Relay Post */}
+            <g className="map-avenues">
+              {/* Main imperial axis */}
+              <line
+                x1={avenues.mainAxis.x1}
+                y1={avenues.mainAxis.y1}
+                x2={avenues.mainAxis.x2}
+                y2={avenues.mainAxis.y2}
+                stroke={palette.roadBorder}
+                strokeWidth={(tier >= 3 ? avenues.mainAxis.width : avenues.mainAxis.width * 0.72) + 2}
+              />
+              <line
+                x1={avenues.mainAxis.x1}
+                y1={avenues.mainAxis.y1}
+                x2={avenues.mainAxis.x2}
+                y2={avenues.mainAxis.y2}
+                stroke={palette.road}
+                strokeWidth={tier >= 3 ? avenues.mainAxis.width : avenues.mainAxis.width * 0.72}
+              />
+              {/* Cross axis */}
+              <line
+                x1={avenues.crossAxis.x1}
+                y1={avenues.crossAxis.y1}
+                x2={avenues.crossAxis.x2}
+                y2={avenues.crossAxis.y2}
+                stroke={palette.roadBorder}
+                strokeWidth={(tier >= 2 ? avenues.crossAxis.width : avenues.crossAxis.width * 0.7) + 1.6}
+              />
+              <line
+                x1={avenues.crossAxis.x1}
+                y1={avenues.crossAxis.y1}
+                x2={avenues.crossAxis.x2}
+                y2={avenues.crossAxis.y2}
+                stroke={palette.road}
+                strokeWidth={tier >= 2 ? avenues.crossAxis.width : avenues.crossAxis.width * 0.7}
+              />
+              {/* Tiered secondary streets */}
+              {(avenues.secondary || [])
+                .filter((st) => (st.minTier ?? 0) <= tier)
+                .map((st, idx) => (
+                  <line
+                    key={`sec-st-${idx}`}
+                    x1={st.x1}
+                    y1={st.y1}
+                    x2={st.x2}
+                    y2={st.y2}
+                    stroke={palette.road}
+                    strokeWidth={st.width || 4.2}
+                    opacity="0.88"
+                  />
+                ))}
+              {/* Ceremonial golden imperial way border at Tier 6+ */}
+              {tier >= 6 && (
+                <line
+                  x1={avenues.mainAxis.x1}
+                  y1={avenues.mainAxis.y1 + 26}
+                  x2={avenues.mainAxis.x2}
+                  y2={avenues.mainAxis.y2 - 26}
+                  stroke={palette.roofGold}
+                  strokeWidth="1.2"
+                  strokeDasharray="6 4"
+                  opacity="0.72"
                 />
-                <path
-                  d={config.outerWallPath}
+              )}
+              {/* Silk Road caravan track */}
+              {(landmarks.silkRoad || (effects.diplomacy && diplomacyType === 'caravan')) &&
+                eventAnchors?.caravanPath && (
+                  <path
+                    d={eventAnchors.caravanPath}
+                    fill="none"
+                    stroke={palette.roofGold}
+                    strokeWidth="2.8"
+                    strokeDasharray="5 4"
+                    opacity="0.92"
+                  />
+                )}
+            </g>
+
+            {/* 7. Bridges */}
+            {(bp.bridges || [])
+              .filter((br) => (br.minTier ?? 0) <= tier)
+              .map((br, idx) =>
+                renderBridge({ bridge: br, palette, key: `br-${idx}` })
+              )}
+
+            {/* 8. Inner & Outer Walls, Moat, Gates, Bastions & Great Wall */}
+            <g className="map-walls">
+              {/* Great Wall Northern Defense (muralha_erguida) */}
+              {landmarks.greatWall && (
+                <g className="capital-layer capital-layer--reveal">
+                  <line
+                    x1="0"
+                    y1={walls.greatWallY + 2}
+                    x2="360"
+                    y2={walls.greatWallY + 2}
+                    stroke={palette.ink}
+                    strokeWidth="9"
+                    opacity="0.22"
+                  />
+                  <line
+                    x1="0"
+                    y1={walls.greatWallY}
+                    x2="360"
+                    y2={walls.greatWallY}
+                    stroke={palette.wall}
+                    strokeWidth="7.2"
+                  />
+                  <line
+                    x1="0"
+                    y1={walls.greatWallY - 1.5}
+                    x2="360"
+                    y2={walls.greatWallY - 1.5}
+                    stroke={palette.wallTop}
+                    strokeWidth="2.2"
+                    strokeDasharray="5 6"
+                  />
+                  {[42, 118, 242, 318].map((bx, idx) => (
+                    <g key={`gw-tw-${idx}`} transform={`translate(${bx}, ${walls.greatWallY})`}>
+                      <rect x="-6.5" y="-6.5" width="13" height="13" fill={palette.wall} stroke={palette.ink} strokeWidth="0.8" />
+                      <rect x="-3.8" y="-3.8" width="7.6" height="7.6" fill={palette.wallTop} opacity="0.65" />
+                      {effects.war && (
+                        <>
+                          <circle cx="0" cy="-2" r="4" fill="#f07e22" opacity="0.85" className="map-fire-flicker" />
+                          <circle cx="0" cy="-2" r="2" fill="#ffe899" />
+                        </>
+                      )}
+                    </g>
+                  ))}
+                </g>
+              )}
+
+              {/* Inner Citadel Moat */}
+              {walls.inner?.hasMoat && tier >= (walls.inner.minTier ?? 1) && (
+                <rect
+                  x={walls.inner.x - 6}
+                  y={walls.inner.y - 6}
+                  width={walls.inner.w + 12}
+                  height={walls.inner.h + 12}
+                  rx="2"
                   fill="none"
-                  stroke={palette.paperTop}
-                  strokeWidth="0.7"
-                  strokeDasharray="4 4"
-                  opacity="0.5"
+                  stroke={walls.inner.moatColor || waterFill}
+                  strokeWidth="4.6"
+                  opacity="0.88"
                 />
-                {/* Gates / Barbicans */}
-                <rect x={config.avenueX - 7} y="38" width="14" height="8" fill={palette.wall} stroke={palette.paperTop} strokeWidth="0.6" />
-                <rect x={config.avenueX - 7} y="172" width="14" height="8" fill={palette.wall} stroke={palette.paperTop} strokeWidth="0.6" />
-                {config.hasBastions &&
-                  [[42, 46], [178, 46], [42, 158], [178, 158]].map(([bx, by], idx) => (
+              )}
+
+              {/* Inner Palace Wall */}
+              {walls.inner && (
+                <g>
+                  <rect
+                    x={walls.inner.x}
+                    y={walls.inner.y}
+                    width={walls.inner.w}
+                    height={walls.inner.h}
+                    fill={palette.paperTop}
+                    fillOpacity="0.46"
+                    stroke={tier >= (walls.inner.minTier ?? 1) ? palette.wall : palette.wallTop}
+                    strokeWidth={tier >= (walls.inner.minTier ?? 1) ? 4.4 : 2.1}
+                    strokeDasharray={tier >= (walls.inner.minTier ?? 1) ? 'none' : '6 4'}
+                  />
+                  {tier >= (walls.inner.minTier ?? 1) && (
+                    <>
+                      <rect
+                        x={walls.inner.x}
+                        y={walls.inner.y}
+                        width={walls.inner.w}
+                        height={walls.inner.h}
+                        fill="none"
+                        stroke={palette.wallTop}
+                        strokeWidth="1.2"
+                        opacity="0.58"
+                      />
+                      {[
+                        [walls.inner.x, walls.inner.y],
+                        [walls.inner.x + walls.inner.w, walls.inner.y],
+                        [walls.inner.x, walls.inner.y + walls.inner.h],
+                        [walls.inner.x + walls.inner.w, walls.inner.y + walls.inner.h],
+                      ].map(([tx, ty], idx) => (
+                        <rect
+                          key={`in-tw-${idx}`}
+                          x={tx - 4.2}
+                          y={ty - 4.2}
+                          width="8.4"
+                          height="8.4"
+                          fill={palette.wall}
+                          stroke={palette.ink}
+                          strokeWidth="0.7"
+                        />
+                      ))}
+                    </>
+                  )}
+                </g>
+              )}
+
+              {/* Outer City Wall (Tier >= outer.minTier) */}
+              {walls.outer && tier >= (walls.outer.minTier ?? 3) && (
+                <g className="capital-layer capital-layer--reveal">
+                  <path
+                    d={walls.outer.d}
+                    fill="none"
+                    stroke={palette.ink}
+                    strokeWidth="7.4"
+                    opacity="0.22"
+                    transform="translate(1.5, 2)"
+                  />
+                  <path
+                    d={walls.outer.d}
+                    fill="none"
+                    stroke={palette.wall}
+                    strokeWidth="6"
+                  />
+                  <path
+                    d={walls.outer.d}
+                    fill="none"
+                    stroke={palette.wallTop}
+                    strokeWidth="1.5"
+                    strokeDasharray="6 6"
+                    opacity="0.65"
+                  />
+                  {/* Corner Bastions */}
+                  {(walls.outer.bastions || []).map(([bx, by], idx) => (
                     <rect
                       key={`bst-${idx}`}
-                      x={bx - 5}
-                      y={by - 5}
-                      width="10"
-                      height="10"
+                      x={bx - 7}
+                      y={by - 7}
+                      width="14"
+                      height="14"
                       fill={palette.wall}
                       stroke={palette.ink}
-                      strokeWidth="0.8"
+                      strokeWidth="0.9"
                     />
                   ))}
-                {config.wards.slice(7).map((ward, idx) =>
-                  renderCourtyardBlock({
-                    ...ward,
-                    fill: blockFill,
-                    roofFill: palette.roofSoft,
-                    stroke: palette.ink,
-                    key: `w3-${idx}`,
-                  })
-                )}
-                {config.suburbs.slice(0, 4).map((sub, idx) =>
-                  renderCourtyardBlock({
-                    ...sub,
-                    fill: blockFill,
-                    roofFill: palette.roofSoft,
-                    stroke: palette.ink,
-                    key: `sub3-${idx}`,
-                  })
-                )}
-                {/* Ming Temple of Heaven Circular Altar */}
-                {config.hasTempleOfHeaven && (
-                  <g transform="translate(132, 166)">
-                    <circle cx="0" cy="0" r="8.5" fill={palette.paperTop} stroke={palette.wall} strokeWidth="0.9" />
-                    <circle cx="0" cy="0" r="5.5" fill={palette.roof} stroke={palette.gold} strokeWidth="0.8" />
-                    <circle cx="0" cy="0" r="2.2" fill={palette.gold} />
-                  </g>
-                )}
-              </g>
-            )}
+                  {/* Gatehouses / Barbicans */}
+                  {(walls.outer.gatePoints || [])
+                    .filter((g) => (g.minTier ?? 3) <= tier)
+                    .map((g, idx) => (
+                      <g key={`gate-${idx}`} transform={`translate(${g.x}, ${g.y})`}>
+                        <rect
+                          x={g.orient === 'h' ? -10 : -5.5}
+                          y={g.orient === 'h' ? -5.5 : -10}
+                          width={g.orient === 'h' ? 20 : 11}
+                          height={g.orient === 'h' ? 11 : 20}
+                          fill={palette.wall}
+                          stroke={palette.ink}
+                          strokeWidth="0.75"
+                        />
+                        {renderHipGableRoof({
+                          x: g.orient === 'h' ? -8 : -4.2,
+                          y: g.orient === 'h' ? -4.5 : -7.5,
+                          w: g.orient === 'h' ? 16 : 8.4,
+                          h: g.orient === 'h' ? 7 : 12,
+                          roofFill: resolveRoofColor(palette, 'primary', effects.poverty),
+                          ink: palette.ink,
+                          gold: palette.roofGold,
+                          finials: true,
+                          key: `gt-rf-${idx}`,
+                        })}
+                        {effects.war && (
+                          <path
+                            d={g.orient === 'h' ? 'M 9 -4 L 9 -13 L 16 -10 L 9 -7' : 'M 4 -9 L 4 -18 L 11 -15 L 4 -12'}
+                            fill="#b8251e"
+                            stroke={palette.ink}
+                            strokeWidth="0.45"
+                          />
+                        )}
+                      </g>
+                    ))}
+                </g>
+              )}
+            </g>
 
-            {/* TIER 4 — Grand Capital, Palace Wings & Extra Bridges (Years 161–280) */}
-            {tier >= 4 && (
-              <g className="capital-layer capital-layer--reveal">
-                {config.palaceSub &&
-                  renderCourtyardBlock({
-                    ...config.palaceSub,
-                    fill: '#f7efd9',
-                    roofFill: palette.roofAlt,
-                    stroke: palette.ink,
-                    key: 'palace-sub',
+            {/* 9. Urban Districts Scaling Smoothly Across All 8 Tiers */}
+            {activeTiers.map((t) => {
+              const tWards = (bp.wards || []).filter((w) => (w.minTier ?? 0) === t);
+              const tMarkets = (bp.markets || []).filter((m) => (m.minTier ?? 0) === t);
+              const tPalaces = (bp.palaces || []).filter((p) => (p.minTier ?? 0) === t);
+              const tMonuments = (bp.monuments || []).filter((m) => (m.minTier ?? 0) === t);
+              const tYurts = (bp.yurts || []).filter(([, , mt = 1]) => mt === t);
+              const tArches = (avenues.arches || []).filter((a) => (a.minTier ?? 0) === t);
+
+              if (
+                tWards.length === 0 &&
+                tMarkets.length === 0 &&
+                tPalaces.length === 0 &&
+                tMonuments.length === 0 &&
+                tYurts.length === 0 &&
+                tArches.length === 0
+              ) {
+                return null;
+              }
+
+              return (
+                <g key={`urban-t${t}`} className={t > 0 ? 'capital-layer capital-layer--reveal' : undefined}>
+                  {tWards.map((ward, idx) =>
+                    renderWardBlock({
+                      ward,
+                      palette,
+                      isPoverty: effects.poverty,
+                      isFestival: effects.festival && !hasDisaster,
+                      key: `wd-${t}-${idx}`,
+                    })
+                  )}
+                  {tMarkets.map((market, idx) =>
+                    renderMarket({
+                      market,
+                      palette,
+                      isPoverty: effects.poverty,
+                      isFestival: effects.festival && !hasDisaster,
+                      key: `mk-${t}-${idx}`,
+                    })
+                  )}
+                  {tPalaces.map((palace, idx) =>
+                    renderPalace({
+                      palace,
+                      palette,
+                      isPoverty: effects.poverty,
+                      forbiddenGlow: landmarks.forbiddenGlow,
+                      key: `pl-${palace.id || `${t}-${idx}`}`,
+                    })
+                  )}
+                  {tMonuments.map((monument, idx) =>
+                    renderMonument({
+                      monument,
+                      palette,
+                      isPoverty: effects.poverty,
+                      key: `mn-${monument.id || `${t}-${idx}`}`,
+                    })
+                  )}
+                  {/* Yuan Suburban Yurts */}
+                  {tYurts.map(([yx, yy], idx) => (
+                    <g key={`yurt-${t}-${idx}`}>
+                      <ellipse cx={yx + 1} cy={yy + 2} rx="6.2" ry="5.6" fill={palette.ink} opacity="0.18" />
+                      <circle cx={yx} cy={yy} r="6.2" fill="#f4efe5" stroke={palette.wall} strokeWidth="0.8" />
+                      <circle cx={yx} cy={yy} r="3.4" fill="none" stroke={palette.accent} strokeWidth="0.55" opacity="0.5" />
+                      <circle cx={yx} cy={yy} r="1.4" fill={palette.roofGold} />
+                    </g>
+                  ))}
+                  {/* Ceremonial Paifang Arches */}
+                  {tArches.map((arch, idx) => (
+                    <g
+                      key={`arch-${t}-${idx}`}
+                      transform={`translate(${arch.x}, ${arch.y}) rotate(${arch.orient === 'v' ? 90 : 0})`}
+                    >
+                      <rect x="-10" y="-2.2" width="20" height="4.4" fill={palette.accent} stroke={palette.ink} strokeWidth="0.55" />
+                      <line x1="-11.5" y1="-2.2" x2="11.5" y2="-2.2" stroke={palette.roofGold} strokeWidth="1.2" />
+                      <circle cx="-8.5" cy="0" r="1.1" fill={palette.roofGold} />
+                      <circle cx="8.5" cy="0" r="1.1" fill={palette.roofGold} />
+                    </g>
+                  ))}
+                </g>
+              );
+            })}
+
+            {/* 10. Active Decree Landmarks */}
+            <g className="map-landmarks">
+              {/* Treasure Fleet Dragon Junks */}
+              {landmarks.treasureFleet &&
+                (waterways.bargePoints || []).map((pt, idx) =>
+                  renderJunk(pt.x, pt.y, pt.angle || 0, palette, false, `tf-${idx}`)
+                )}
+
+              {/* Imperial Academy Pavilion (Exames Keju / Academia Hanlin) */}
+              {landmarks.academy && (
+                <g transform="translate(80, 146)">
+                  <rect x="-10" y="-8" width="20" height="16" fill="#f6efe0" stroke={palette.accent} strokeWidth="0.9" />
+                  {renderHipGableRoof({
+                    x: -8.5,
+                    y: -6.5,
+                    w: 17,
+                    h: 9,
+                    roofFill: palette.roofSecondary,
+                    ink: palette.ink,
+                    gold: palette.roofGold,
+                    finials: true,
+                    key: 'lm-acad',
                   })}
-                {config.pagodas.slice(1).map((p, idx) =>
-                  renderPagoda(p.x, p.y, palette.roofAlt, palette.gold, palette.ink, `pg-ext-${idx}`)
-                )}
-                {config.bridgeCoords.slice(1).map((b, idx) => (
-                  <g key={`br-ext-${idx}`} transform={`translate(${b.x}, ${b.y}) rotate(${b.angle})`}>
-                    <rect x="-4.5" y="-6.5" width="9" height="13" fill={palette.wallLight} stroke={palette.ink} strokeWidth="0.6" />
-                  </g>
-                ))}
-                {config.suburbs.slice(4).map((sub, idx) =>
-                  renderCourtyardBlock({
-                    ...sub,
-                    fill: blockFill,
-                    roofFill: palette.roofSoft,
-                    stroke: palette.ink,
-                    key: `sub4-${idx}`,
-                  })
-                )}
-              </g>
-            )}
-
-            {/* TIER 5 — Celestial Capital Zenith (Years 281–400) */}
-            {tier >= 5 && (
-              <g className="capital-layer capital-layer--reveal">
-                {/* Ceremonial Avenue Lining */}
-                <line
-                  x1={config.avenueX - 5}
-                  y1="46"
-                  x2={config.avenueX - 5}
-                  y2="174"
-                  stroke={palette.gold}
-                  strokeWidth="0.9"
-                  opacity="0.72"
-                />
-                <line
-                  x1={config.avenueX + 5}
-                  y1="46"
-                  x2={config.avenueX + 5}
-                  y2="174"
-                  stroke={palette.gold}
-                  strokeWidth="0.9"
-                  opacity="0.72"
-                />
-                {/* Outer imperial banners */}
-                {[[36, 44], [184, 44], [36, 178], [184, 178]].map(([bx, by], idx) => (
-                  <g key={`bnr-${idx}`} transform={`translate(${bx}, ${by})`}>
-                    <circle cx="0" cy="0" r="3" fill={palette.gold} stroke={palette.ink} strokeWidth="0.6" />
-                  </g>
-                ))}
-              </g>
-            )}
-
-            {/* Yuan Steppe Yurts in Outer Suburbs */}
-            {config.hasYurts && tier >= 1 && (
-              <g opacity="0.86">
-                {[[18, 98], [24, 118], [198, 96], [194, 116], [16, 166], [202, 166]].map(([yx, yy], idx) => (
-                  <g key={`yurt-${idx}`}>
-                    <circle cx={yx} cy={yy} r="4" fill="#f3efe6" stroke={palette.wall} strokeWidth="0.7" />
-                    <circle cx={yx} cy={yy} r="1.2" fill={palette.gold} />
-                  </g>
-                ))}
-              </g>
-            )}
-
-            {/* Great Wall Flag on Northern Border */}
-            {flagSet.has('muralha_erguida') && (
-              <g>
-                <line
-                  x1="0"
-                  y1={config.wallCrestY}
-                  x2="220"
-                  y2={config.wallCrestY}
-                  stroke={palette.wall}
-                  strokeWidth="4.2"
-                />
-                <line
-                  x1="0"
-                  y1={config.wallCrestY}
-                  x2="220"
-                  y2={config.wallCrestY}
-                  stroke={palette.paperTop}
-                  strokeWidth="1.2"
-                  strokeDasharray="4 6"
-                  opacity="0.7"
-                />
-              </g>
-            )}
-
-            {/* Treasure Fleet Barges */}
-            {(flagSet.has('frota_tesouro') || (dynastyId === 'song' && tier >= 2)) && (
-              <g>
-                <g transform="translate(88, 128) rotate(-28)">
-                  <ellipse cx="0" cy="0" rx="5.5" ry="2" fill={palette.ink} opacity="0.72" />
-                  <path d="M -1 -3 L 3 0 L -1 3 Z" fill="#fcf6e8" stroke={palette.accent} strokeWidth="0.5" />
                 </g>
-                <g transform="translate(136, 102) rotate(-28)">
-                  <ellipse cx="0" cy="0" rx="4.5" ry="1.8" fill={palette.ink} opacity="0.72" />
-                  <path d="M -1 -2.5 L 2.5 0 L -1 2.5 Z" fill="#fcf6e8" stroke={palette.accent} strokeWidth="0.5" />
+              )}
+
+              {/* Imperial Observatory (Calendário Reformado) */}
+              {landmarks.observatory &&
+                renderMonument({
+                  monument: { type: 'observatory', x: 282, y: 128, scale: 0.96 },
+                  palette,
+                  isPoverty: effects.poverty,
+                  key: 'lm-obs',
+                })}
+
+              {/* Terracotta Warrior Formation */}
+              {landmarks.terracotta && (
+                <g transform="translate(308, 190)">
+                  <rect x="-14" y="-12" width="28" height="24" fill={palette.fieldDry} stroke={palette.wall} strokeWidth="0.8" opacity="0.9" />
+                  {[0, 5, 10, 15].map((dy) =>
+                    [0, 5.5, 11, 16.5].map((dx) => (
+                      <rect
+                        key={`tc-${dx}-${dy}`}
+                        x={dx - 9.5}
+                        y={dy - 8.5}
+                        width="3"
+                        height="3"
+                        rx="0.4"
+                        fill={palette.accent}
+                        stroke={palette.ink}
+                        strokeWidth="0.3"
+                      />
+                    ))
+                  )}
+                </g>
+              )}
+
+              {/* Jiaozi Banknote Guild Hall */}
+              {landmarks.jiaoziGuild && (
+                <g transform="translate(262, 232)">
+                  <rect x="-9.5" y="-7.5" width="19" height="15" fill="#f9f2e1" stroke={palette.roofGold} strokeWidth="1" />
+                  {renderHipGableRoof({
+                    x: -8,
+                    y: -6,
+                    w: 16,
+                    h: 8,
+                    roofFill: palette.roofGold,
+                    ink: palette.ink,
+                    gold: '#fff2c2',
+                    finials: true,
+                    key: 'lm-jiaozi',
+                  })}
+                  <line x1="8" y1="-2" x2="8" y2="-13" stroke={palette.ink} strokeWidth="0.7" />
+                  <rect x="8" y="-13" width="5" height="6" fill={palette.accent} stroke={palette.roofGold} strokeWidth="0.5" />
+                </g>
+              )}
+
+              {/* Yam Postal Relay Station */}
+              {landmarks.yamPost && (
+                <g
+                  transform={`translate(${Math.min(332, Math.max(28, gatePt[0] + (gatePt[0] > 260 ? -24 : 24)))}, ${Math.min(332, Math.max(28, gatePt[1] + (gatePt[1] > 280 ? -16 : 14)))})`}
+                >
+                  <rect x="-7.5" y="-5.5" width="15" height="11" fill="#f5eddc" stroke={palette.wall} strokeWidth="0.8" />
+                  {renderHipGableRoof({
+                    x: -6.5,
+                    y: -4.5,
+                    w: 13,
+                    h: 6.5,
+                    roofFill: palette.roofPrimary,
+                    ink: palette.ink,
+                    gold: palette.roofGold,
+                    key: 'lm-yam',
+                  })}
+                  <path d="M 6 -5 L 6 -12 L 13 -10 L 6 -7.5" fill={palette.roofGold} stroke={palette.ink} strokeWidth="0.4" />
+                </g>
+              )}
+            </g>
+
+            {/* 11. Trees (Lush or Bare in Famine) */}
+            {(bp.trees || [])
+              .filter((tr) => (tr.minTier ?? 0) <= tier)
+              .map((tr, idx) =>
+                renderTree(tr, palette, effects.famine, `tr-${idx}`)
+              )}
+
+            {/* 12. Poverty Muted Desaturation Wash */}
+            {effects.poverty && !hasDisaster && (
+              <rect x="0" y="0" width="360" height="360" fill="#70665a" opacity="0.16" />
+            )}
+
+            {/* 13. Dramatic Event & Crisis Scenes */}
+
+            {/* Famine: Cracked Soil Fissures & Refugee Tents */}
+            {effects.famine && (
+              <g>
+                <g stroke="#694b22" strokeWidth="1" fill="none" opacity="0.65">
+                  <path d="M 18 92 L 32 104 L 24 118 M 32 104 L 46 108" />
+                  <path d="M 304 260 L 320 272 L 310 288 M 320 272 L 334 276" />
+                  <path d="M 28 272 L 42 284 L 34 298" />
+                  <path d="M 308 72 L 324 82 L 318 94" />
+                </g>
+                <g transform={`translate(${refugePt[0]}, ${refugePt[1]})`}>
+                  {[[-12, 0], [0, -6], [12, 2], [-4, 10]].map(([dx, dy], idx) => (
+                    <polygon
+                      key={`ref-${idx}`}
+                      points={`${dx},${dy - 6} ${dx - 6},${dy + 4} ${dx + 6},${dy + 4}`}
+                      fill="#b89d73"
+                      stroke="#5c4727"
+                      strokeWidth="0.7"
+                    />
+                  ))}
                 </g>
               </g>
             )}
 
-            {/* Imperial Observatory (Calendário Reformado) */}
-            {flagSet.has('calendario_reformado') && (
-              <g transform="translate(170, 88)">
-                <circle cx="0" cy="0" r="6" fill={palette.paperTop} stroke={palette.gold} strokeWidth="1.2" />
-                <circle cx="0" cy="0" r="2.2" fill={palette.accent} />
+            {/* Locust Swarm */}
+            {effects.locusts && (
+              <g className="map-locust-swarm" fill="#3a2d18" opacity="0.78">
+                {[
+                  [28, 130], [44, 122], [58, 138], [76, 126], [94, 142],
+                  [268, 212], [284, 224], [302, 216], [318, 232], [334, 220],
+                  [130, 62], [148, 54], [166, 68], [182, 58],
+                ].map(([lx, ly], idx) => (
+                  <ellipse key={`loc-${idx}`} cx={lx} cy={ly} rx="2.6" ry="1.1" transform={`rotate(${(idx * 23) % 180} ${lx} ${ly})`} />
+                ))}
               </g>
             )}
 
-            {/* Imperial Academy Pavilion (Exames Keju / Academia Hanlin) */}
-            {(flagSet.has('exames_keju') || flagSet.has('academia_hanlin')) && (
-              <g transform="translate(46, 88)">
-                <rect x="-5" y="-4" width="10" height="8" fill={palette.paperTop} stroke={palette.accent} strokeWidth="1" />
-                <line x1="-2" y1="-4" x2="2" y2="-4" stroke={palette.gold} strokeWidth="1.8" />
-              </g>
-            )}
-
-            {/* Terracotta Army Formation outside East Gate */}
-            {flagSet.has('exercito_terracota') && (
-              <g transform="translate(194, 104)" fill={palette.accent} opacity="0.82">
-                {[0, 4, 8].map((dy) =>
-                  [0, 4, 8].map((dx) => (
-                    <rect key={`tc-${dx}-${dy}`} x={dx - 4} y={dy - 4} width="2.2" height="2.2" />
-                  ))
-                )}
-              </g>
-            )}
-
-            {/* Trees (Bare & Dead during Famine) */}
-            {config.trees.map(([tx, ty], idx) =>
-              renderTree(tx, ty, palette, conditions.famine, `tr-${idx}`)
-            )}
-
-            {/* Famine Ground Cracks */}
-            {conditions.famine && (
-              <g stroke="#6b4f26" strokeWidth="0.7" fill="none" opacity="0.62">
-                <path d="M 14 58 L 22 64 L 18 72" />
-                <path d="M 22 64 L 29 66" />
-                <path d="M 192 162 L 200 168 L 196 176" />
-                <path d="M 194 48 L 202 54" />
-                <path d="M 18 164 L 26 170" />
-              </g>
-            )}
-
-            {/* War / Siege Tents, Attack Arrows & Smoke */}
-            {conditions.war && (
+            {/* War: Siege Camps, Arcing Fire Arrows, Smoke Plumes */}
+            {effects.war && (
               <g className="map-war-layer">
-                {/* Siege Tents */}
-                {[[22, 62], [28, 72], [192, 64], [196, 76]].map(([tx, ty], idx) => (
-                  <polygon
-                    key={`tent-${idx}`}
-                    points={`${tx},${ty - 5} ${tx - 5},${ty + 3} ${tx + 5},${ty + 3}`}
-                    fill="#7c211c"
-                    stroke="#f7e9d3"
-                    strokeWidth="0.7"
-                  />
+                {(eventAnchors?.siegeCamps || [[38, 118], [322, 124]]).map(([sx, sy], idx) => (
+                  <g key={`sc-${idx}`} transform={`translate(${sx}, ${sy})`}>
+                    <polygon points="0,-10 -10,6 10,6" fill="#7c201a" stroke="#f7e6cb" strokeWidth="0.9" />
+                    <polygon points="14,-2 6,10 22,10" fill="#5e1915" stroke="#f7e6cb" strokeWidth="0.75" />
+                    <line x1="0" y1="-10" x2="0" y2="-18" stroke={palette.ink} strokeWidth="0.9" />
+                    <path d="M 0 -18 L 10 -15 L 0 -12 Z" fill="#c73226" />
+                  </g>
                 ))}
-                {/* Attack Arrows */}
-                <path d="M 24 84 L 46 92" stroke="#b8251e" strokeWidth="1.6" strokeDasharray="3 2" />
-                <polygon points="48,93 42,88 43,94" fill="#b8251e" />
-                <path d="M 194 86 L 172 94" stroke="#b8251e" strokeWidth="1.6" strokeDasharray="3 2" />
-                <polygon points="170,95 176,90 175,96" fill="#b8251e" />
-                {/* Smoke plumes rising from wall / towers */}
-                {renderSmokePlume(52, 58, 'war-sm-1', true)}
-                {renderSmokePlume(168, 146, 'war-sm-2', true)}
+                {/* Arcing fire arrows from siege camps toward the city walls */}
+                {(eventAnchors?.siegeCamps || [[38, 118], [322, 124]]).slice(0, 2).map(([sx, sy], idx) => {
+                  const tx = sx + (palaceCenter[0] - sx) * 0.56;
+                  const ty = sy + (palaceCenter[1] - sy) * 0.56;
+                  const mx = (sx + tx) * 0.5;
+                  const my = Math.min(sy, ty) - 26;
+                  return (
+                    <path
+                      key={`arr-${idx}`}
+                      d={`M ${sx} ${sy} Q ${mx} ${my}, ${tx} ${ty}`}
+                      fill="none"
+                      stroke="#cf331e"
+                      strokeWidth="2.1"
+                      strokeDasharray="6 5"
+                      className="map-arrow-arc"
+                    />
+                  );
+                })}
+                {renderSmokePlume(98, 118, 'war-sm-1', true, 1.1)}
+                {renderSmokePlume(262, 218, 'war-sm-2', true, 1.05)}
               </g>
             )}
 
-            {/* Coup — Advancing Crimson Columns toward the Palace */}
-            {conditions.coup && (
+            {/* Coup: Advancing Crimson Torch Column & Warning Halo */}
+            {effects.coup && (() => {
+              const dist = Math.hypot(palaceCenter[0] - coupPt[0], palaceCenter[1] - coupPt[1]);
+              const startX = dist < 24 ? palaceCenter[0] : coupPt[0];
+              const startY = dist < 24 ? Math.min(316, palaceCenter[1] + 92) : coupPt[1];
+              const endX = palaceCenter[0];
+              const endY = palaceCenter[1] + (startY > palaceCenter[1] ? 20 : -20);
+              return (
+                <g>
+                  {walls.inner && (
+                    <rect
+                      x={walls.inner.x - 4}
+                      y={walls.inner.y - 4}
+                      width={walls.inner.w + 8}
+                      height={walls.inner.h + 8}
+                      fill="none"
+                      stroke="#b81c17"
+                      strokeWidth="3.2"
+                      className="map-lantern-pulse"
+                    />
+                  )}
+                  <line
+                    x1={startX}
+                    y1={startY}
+                    x2={endX}
+                    y2={endY}
+                    stroke="#a81b16"
+                    strokeWidth="3.2"
+                    strokeDasharray="6 4"
+                  />
+                  {[0.2, 0.45, 0.7, 0.92].map((f, idx) => {
+                    const tx = startX + (endX - startX) * f;
+                    const ty = startY + (endY - startY) * f;
+                    return (
+                      <g key={`torch-${idx}`} className="map-fire-flicker">
+                        <circle cx={tx - 5} cy={ty} r="3.4" fill="#d9421e" opacity="0.88" />
+                        <circle cx={tx + 5} cy={ty} r="3.4" fill="#f3a431" opacity="0.88" />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })()}
+
+            {/* Fire: Multi-layered Blaze, Radial Glow, Smoke & Embers */}
+            {effects.fire && (
               <g>
-                <line
-                  x1={config.avenueX}
-                  y1="170"
-                  x2={config.avenueX}
-                  y2={config.palaceMain.y + config.palaceMain.h + 4}
-                  stroke="#a81c17"
-                  strokeWidth="2"
-                  strokeDasharray="3 2"
-                />
                 <circle
-                  cx={config.avenueX}
-                  cy={config.palaceMain.y + config.palaceMain.h + 10}
-                  r="4"
-                  fill="#a81c17"
-                  opacity="0.85"
-                  className="map-lantern-pulse"
+                  cx={firePt[0]}
+                  cy={firePt[1]}
+                  r="34"
+                  fill={`url(#map-fire-glow-${uid})`}
+                  className="map-fire-flicker"
                 />
+                <g transform={`translate(${firePt[0]}, ${firePt[1]})`}>
+                  <g className="map-fire-flicker">
+                    <path d="M -12 8 Q -16 -6, -4 -14 Q 0 -22, 6 -12 Q 18 -6, 12 8 Z" fill="#d94318" opacity="0.88" />
+                    <path d="M -7 6 Q -9 -4, 0 -13 Q 7 -4, 7 6 Z" fill="#f58b24" opacity="0.92" />
+                    <circle cx="0" cy="2" r="4.5" fill="#fff0a6" />
+                  </g>
+                </g>
+                {renderSmokePlume(firePt[0] + 2, firePt[1] - 12, 'fire-sm-1', true, 1.3)}
+                {renderSmokePlume(firePt[0] - 8, firePt[1] - 20, 'fire-sm-2', false, 1.05)}
               </g>
             )}
 
-            {/* Fire — Glowing Orange Blaze & Plume */}
-            {conditions.fire && (
+            {/* Plague: Miasma Clouds & Crossed Bamboo Quarantine Seals */}
+            {effects.plague && (
               <g>
-                <circle cx="146" cy="86" r="10" fill="#d94e1f" opacity="0.32" className="map-lantern-pulse" />
-                <circle cx="146" cy="86" r="5" fill="#f07f24" opacity="0.72" className="map-lantern-pulse" />
-                <circle cx="146" cy="86" r="2.5" fill="#ffe194" opacity="0.9" />
-                {renderSmokePlume(146, 82, 'fire-sm-1', true)}
-              </g>
-            )}
-
-            {/* Plague — Miasma Haze & Quarantine Crosses */}
-            {conditions.plague && (
-              <g>
-                <ellipse cx="62" cy="148" rx="22" ry="12" fill="#5e7257" opacity="0.34" className="map-cloud-drift" />
-                <ellipse cx="158" cy="132" rx="18" ry="11" fill="#5e7257" opacity="0.3" className="map-cloud-drift" />
-                {[[62, 148], [158, 132]].map(([px, py], idx) => (
-                  <g key={`pq-${idx}`} stroke="#2a3826" strokeWidth="1.2" opacity="0.7">
-                    <line x1={px - 3} y1={py - 3} x2={px + 3} y2={py + 3} />
-                    <line x1={px + 3} y1={py - 3} x2={px - 3} y2={py + 3} />
+                {(eventAnchors?.plagueDistricts || [[106, 232], [252, 208]]).map(([px, py], idx) => (
+                  <g key={`plg-${idx}`}>
+                    <ellipse
+                      cx={px}
+                      cy={py}
+                      rx="32"
+                      ry="18"
+                      fill="#5a6e51"
+                      opacity="0.38"
+                      className="map-cloud-drift"
+                    />
+                    <g stroke="#283623" strokeWidth="2.2" strokeLinecap="round" opacity="0.78">
+                      <line x1={px - 7} y1={py - 7} x2={px + 7} y2={py + 7} />
+                      <line x1={px + 7} y1={py - 7} x2={px - 7} y2={py + 7} />
+                    </g>
                   </g>
                 ))}
               </g>
             )}
 
-            {/* Flood Rain Streaks */}
-            {conditions.flood && (
-              <g stroke="#2f526a" strokeWidth="0.8" opacity="0.45" className="map-rain-layer">
-                {[18, 46, 74, 102, 130, 158, 186, 208].map((rx, idx) => (
+            {/* Flood / Storm: Diagonal Rain Sheets & Subtle Lightning Flash */}
+            {(effects.flood || effects.storm) && (
+              <g stroke="#2b4e68" strokeWidth="1.2" opacity="0.48" className="map-rain-layer">
+                {[24, 58, 92, 128, 162, 198, 232, 268, 304, 338].map((rx, idx) => (
                   <line
                     key={`rn-${idx}`}
                     x1={rx}
-                    y1={(idx * 27) % 160}
-                    x2={rx - 7}
-                    y2={((idx * 27) % 160) + 18}
+                    y1={(idx * 41) % 270}
+                    x2={rx - 14}
+                    y2={((idx * 41) % 270) + 34}
                   />
                 ))}
               </g>
             )}
+            {effects.storm && (
+              <rect x="0" y="0" width="360" height="360" fill="#eef4fa" opacity="0" className="map-lightning-flash" />
+            )}
 
-            {/* Heavenly Omen — Eclipse & Drifting Ink Clouds */}
-            {conditions.omen && (
+            {/* Omen / Comet: Solar Eclipse, Storm Clouds & Streaking Comet */}
+            {effects.omen && (
               <g>
-                <g transform="translate(26, 28)">
-                  <circle cx="0" cy="0" r="10" fill="#c79733" opacity="0.6" />
-                  <circle cx="3" cy="-2" r="8.5" fill="#1e1a18" opacity="0.82" />
+                <g transform="translate(48, 46)">
+                  <circle cx="0" cy="0" r="18" fill="#d49c33" opacity="0.65" />
+                  <circle cx="5" cy="-3" r="15" fill="#1c1816" opacity="0.88" />
                 </g>
                 <path
-                  d="M 12 46 Q 28 36, 46 42 Q 56 34, 68 44 Q 44 54, 12 46 Z"
-                  fill="#242120"
+                  d="M 16 74 Q 44 58, 76 68 Q 92 54, 114 70 Q 72 86, 16 74 Z"
+                  fill="#242020"
                   opacity="0.34"
                   className="map-cloud-drift"
                 />
                 <path
-                  d="M 152 34 Q 168 22, 188 30 Q 204 24, 214 36 Q 186 44, 152 34 Z"
-                  fill="#242120"
+                  d="M 218 62 Q 246 44, 276 56 Q 298 46, 318 66 Q 272 78, 218 62 Z"
+                  fill="#242020"
                   opacity="0.3"
                   className="map-cloud-drift"
                 />
               </g>
             )}
+            {effects.comet && (
+              <g transform="translate(44, 58) rotate(24)">
+                <g className="map-comet-streak">
+                  <ellipse cx="32" cy="0" rx="34" ry="5.5" fill={`url(#map-comet-tail-${uid})`} />
+                  <circle cx="0" cy="0" r="4.5" fill="#fff8d6" stroke="#e2a63b" strokeWidth="1" />
+                </g>
+              </g>
+            )}
 
-            {/* Festive Prosperity Lanterns along Central Avenue */}
-            {showFestiveLanterns && (
+            {/* Festival: Floating Sky Lanterns, Golden Garlands & Firework Bursts */}
+            {effects.festival && !hasDisaster && (
               <g>
-                {[58, 78, 98, 126, 146, 166].map((ly, idx) => (
+                {/* Floating sky lanterns */}
+                {[[76, 86], [286, 98], [116, 286], [244, 274], [182, 54]].map(([lx, ly], idx) => (
+                  <g key={`sky-l-${idx}`} transform={`translate(${lx}, ${ly})`}>
+                    <g
+                      className="map-lantern-float"
+                      style={{ animationDelay: `${idx * 0.45}s` }}
+                    >
+                      <circle cx="0" cy="0" r="7" fill="#f7b238" opacity="0.28" />
+                      <rect x="-3" y="-4" width="6" height="8" rx="2" fill="#f27a24" stroke="#7a2c0e" strokeWidth="0.5" />
+                      <circle cx="0" cy="1" r="1.4" fill="#fff2ad" />
+                    </g>
+                  </g>
+                ))}
+                {/* Avenue golden lantern garlands */}
+                {[92, 128, 164, 200, 236, 272].map((ly, idx) => (
                   <circle
-                    key={`lan-${idx}`}
-                    cx={config.avenueX + (idx % 2 === 0 ? -5.5 : 5.5)}
+                    key={`gar-${idx}`}
+                    cx={avenues.mainAxis.x1 + (idx % 2 === 0 ? -9 : 9)}
                     cy={ly}
-                    r="2.4"
-                    fill="#d98c24"
+                    r="3.2"
+                    fill="#f29a24"
                     className="map-lantern-pulse"
                     style={{ animationDelay: `${idx * 0.25}s` }}
                   />
                 ))}
+                {/* Radial firework bursts */}
+                {(eventAnchors?.fireworks || [[64, 62], [288, 66]]).map(([fx, fy], idx) => (
+                  <g key={`fw-${idx}`} transform={`translate(${fx}, ${fy})`}>
+                    <g
+                      className="map-firework-burst"
+                      style={{ animationDelay: `${idx * 1.1}s` }}
+                    >
+                      {[0, 45, 90, 135, 180, 225, 270, 315].map((ang) => (
+                        <line
+                          key={`ray-${ang}`}
+                          x1="0"
+                          y1="0"
+                          x2={Math.cos((ang * Math.PI) / 180) * 14}
+                          y2={Math.sin((ang * Math.PI) / 180) * 14}
+                          stroke={ang % 90 === 0 ? '#f6bd3c' : '#d64527'}
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                      ))}
+                      <circle cx="0" cy="0" r="2.5" fill="#fff6c7" />
+                    </g>
+                  </g>
+                ))}
               </g>
             )}
 
-            {/* Subtle Cartographic Compass Mark (North) */}
-            <g transform="translate(198, 22)" opacity="0.78">
-              <circle cx="0" cy="0" r="10" fill={palette.paperTop} stroke={palette.ink} strokeWidth="0.7" opacity="0.85" />
+            {/* Diplomacy Scenes: Caravel, Junk, Caravan, Envoy */}
+            {effects.diplomacy && diplomacyType === 'caravel' &&
+              renderCaravel(harborShip.x, harborShip.y, harborShip.angle || 0, palette)}
+
+            {effects.diplomacy && diplomacyType === 'junk' &&
+              renderJunk(harborShip.x, harborShip.y, harborShip.angle || 0, palette, true, 'dip-junk')}
+
+            {effects.diplomacy && diplomacyType === 'caravan' && (() => {
+              const isWestGate = gatePt[0] < 100;
+              const isNorthGate = gatePt[1] < 100;
+              const baseX = isWestGate ? Math.max(18, gatePt[0] - 28) : gatePt[0] - 18;
+              const baseY = isNorthGate ? Math.max(24, gatePt[1] - 22) : Math.min(332, gatePt[1] + 18);
+              return (
+                <g className="map-diplomacy-caravan">
+                  {[0, 1, 2, 3].map((i) => (
+                    <g
+                      key={`cv-${i}`}
+                      transform={`translate(${Math.min(340, baseX + i * 11)}, ${baseY + (isWestGate ? 0 : i * -2)})`}
+                    >
+                      <circle cx="0" cy="0" r="3.4" fill="#c79532" stroke={palette.ink} strokeWidth="0.6" />
+                      <circle cx="-1" cy="-2" r="1.4" fill="#fcf3db" />
+                    </g>
+                  ))}
+                  <path
+                    d={`M ${gatePt[0] - 2} ${baseY - 2} L ${gatePt[0] - 2} ${baseY - 14} L ${gatePt[0] + 7} ${baseY - 11} L ${gatePt[0] - 2} ${baseY - 8}`}
+                    fill={palette.roofGold}
+                    stroke={palette.ink}
+                    strokeWidth="0.5"
+                  />
+                </g>
+              );
+            })()}
+
+            {effects.diplomacy && diplomacyType === 'envoy' && (() => {
+              const isWestGate = gatePt[0] < 100;
+              const isNorthGate = gatePt[1] < 100;
+              const ex = isWestGate ? Math.max(24, gatePt[0] - 16) : gatePt[0];
+              const ey = isNorthGate ? Math.max(28, gatePt[1] - 18) : Math.min(328, gatePt[1] + 18);
+              return (
+                <g className="map-diplomacy-envoy">
+                  {[-10, 0, 10].map((dx, i) => (
+                    <circle
+                      key={`ev-${i}`}
+                      cx={ex + dx}
+                      cy={ey}
+                      r="3.6"
+                      fill={i === 1 ? palette.roofGold : palette.accent}
+                      stroke={palette.ink}
+                      strokeWidth="0.65"
+                    />
+                  ))}
+                  <line x1={ex} y1={ey - 3} x2={ex} y2={ey - 16} stroke={palette.ink} strokeWidth="0.9" />
+                  <path
+                    d={`M ${ex} ${ey - 16} L ${ex + 10} ${ey - 12.5} L ${ex} ${ey - 9} Z`}
+                    fill={palette.roofGold}
+                    stroke={palette.ink}
+                    strokeWidth="0.45"
+                  />
+                </g>
+              );
+            })()}
+
+            {/* 14. Cartographic Compass Seal (North · 上右) */}
+            <g transform="translate(324, 34)" opacity="0.86">
+              <circle cx="0" cy="0" r="15" fill={palette.paperTop} stroke={palette.ink} strokeWidth="1" opacity="0.9" />
+              <circle cx="0" cy="0" r="12.2" fill="none" stroke={palette.accent} strokeWidth="0.55" opacity="0.6" />
               <text
                 x="0"
-                y="4"
+                y="5.5"
                 textAnchor="middle"
-                fontSize="10.5"
+                fontSize="16"
                 fontFamily="var(--font-brush)"
                 fill={palette.accent}
               >
@@ -1325,28 +1852,33 @@ export function CapitalMap({
               </text>
             </g>
 
-            {/* Inner Woodblock Frame Line */}
+            {/* 15. Inner Woodblock Double Border & Fretwork Corner Ornaments */}
             <rect
-              x="4"
-              y="4"
-              width="212"
-              height="212"
+              x="6"
+              y="6"
+              width="348"
+              height="348"
               fill="none"
               stroke={palette.ink}
-              strokeWidth="0.7"
-              opacity="0.28"
+              strokeWidth="1.2"
+              opacity="0.34"
             />
+            <rect
+              x="10.5"
+              y="10.5"
+              width="339"
+              height="339"
+              fill="none"
+              stroke={palette.accent}
+              strokeWidth="0.6"
+              opacity="0.36"
+            />
+            {renderFretCorner('tl', palette.ink)}
+            {renderFretCorner('tr', palette.ink)}
+            {renderFretCorner('bl', palette.ink)}
+            {renderFretCorner('br', palette.ink)}
           </g>
         </svg>
-
-        {badge && (
-          <div className={`capital-map-badge capital-map-badge--${badge.tone}`}>
-            <span className="capital-map-badge-hanzi" aria-hidden="true">
-              {badge.hanzi}
-            </span>
-            <span className="capital-map-badge-label">{badge.label}</span>
-          </div>
-        )}
       </div>
     </figure>
   );
