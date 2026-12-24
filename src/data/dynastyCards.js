@@ -1,14 +1,8 @@
 // =============================================================================
-// BARALHO DINÁSTICO EXCLUSIVO + CARTA DE SISTEMA (TRANSIÇÃO NO ANO 400)
+// CARTA DE SISTEMA — TRANSIÇÃO DINÁSTICA (Ano 400)
 // =============================================================================
-import { ALL_DYNASTY_CARDS } from './decks/index.js';
-
-// 960 cartas exclusivas: 6 dinastias × 32 eventos históricos × 5 cartas cada
-export const DYNASTY_CARDS = ALL_DYNASTY_CARDS;
-
-// =============================================================================
-// CARTA CERIMONIAL DE TRANSIÇÃO DE DINASTIA (Ano 400)
-// =============================================================================
+// Os 6 baralhos dinásticos exclusivos (1.080 cartas / 216 eventos) são
+// carregados sob demanda em ./decks/index.js via loadDynastyDeck(dynastyId).
 export const DYNASTY_TRANSITION_CARD = {
   id: 'transicao_dinastica',
   isFollowUpOnly: true,

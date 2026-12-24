@@ -1,4 +1,8 @@
-import { CARDS } from '../data/cards.js';
+import {
+  getLoadedCardById,
+  getLoadedCardsForDynasty,
+  loadDynastyDeck,
+} from '../data/decks/index.js';
 import { DYNASTY_TRANSITION_CARD } from '../data/dynastyCards.js';
 import { getMissionById, refillActiveMissions } from '../data/missions.js';
 import {
@@ -35,7 +39,16 @@ export const INITIAL_STATS = {
 
 export const STORAGE_KEY = 'mandato-do-ceu-v1';
 
-const CARD_BY_ID = new Map(CARDS.map((card) => [card.id, card]));
+export { loadDynastyDeck as ensureDynastyDeckLoaded };
+
+function lookupCardById(cardId) {
+  if (typeof cardId !== 'string') return undefined;
+  if (cardId === DYNASTY_TRANSITION_CARD.id) {
+    return DYNASTY_TRANSITION_CARD;
+  }
+  return getLoadedCardById(cardId);
+}
+
 const RECENT_WINDOW = 8;
 const CRISIS_LOW_THRESHOLD = 22;
 const CRISIS_LOW_PEAK = 4;
@@ -261,20 +274,30 @@ export function drawNextCard(state, rng = Math.random) {
   );
 
   const readyIndex = updatedQueue.findIndex((entry) => {
-    if (entry.delay > 0 || !CARD_BY_ID.has(entry.id)) return false;
-    return isCardAllowedForDynasty(CARD_BY_ID.get(entry.id), activeDynastyId);
+    if (entry.delay > 0) return false;
+    const queuedCard = lookupCardById(entry.id);
+    if (!queuedCard) return false;
+    return isCardAllowedForDynasty(queuedCard, activeDynastyId);
   });
 
   if (readyIndex !== -1) {
     const [ready] = updatedQueue.splice(readyIndex, 1);
     return {
-      card: CARD_BY_ID.get(ready.id),
+      card: lookupCardById(ready.id),
       queuedCards: updatedQueue,
     };
   }
 
   // 2. Filter eligible cards from general deck scoped to the active dynasty
-  const baseEligible = CARDS.filter((card) => {
+  const dynastyCards = getLoadedCardsForDynasty(activeDynastyId);
+  if (dynastyCards.length === 0) {
+    return {
+      card: null,
+      queuedCards: updatedQueue,
+    };
+  }
+
+  const baseEligible = dynastyCards.filter((card) => {
     if (card.isFollowUpOnly) return false;
     if (!isCardAllowedForDynasty(card, activeDynastyId)) return false;
     if (card.unique && state.seenCardIds.includes(card.id)) return false;
@@ -288,7 +311,7 @@ export function drawNextCard(state, rng = Math.random) {
       ? nonRecent
       : baseEligible.length > 0
         ? baseEligible
-        : CARDS.filter(
+        : dynastyCards.filter(
             (card) => !card.isFollowUpOnly && isCardAllowedForDynasty(card, activeDynastyId)
           );
 
@@ -296,7 +319,7 @@ export function drawNextCard(state, rng = Math.random) {
   let pool = poolBase;
   if (updatedQueue.length > 0) {
     const queuedEventIds = new Set(
-      updatedQueue.map((entry) => CARD_BY_ID.get(entry.id)?.eventId).filter(Boolean)
+      updatedQueue.map((entry) => lookupCardById(entry.id)?.eventId).filter(Boolean)
     );
     const otherArcs = poolBase.filter((card) => !card.eventId || !queuedEventIds.has(card.eventId));
     if (otherArcs.length > 0) {
@@ -512,7 +535,7 @@ export function applyChoice(state, direction, rng = Math.random) {
   }
 
   const nextQueued = [...state.queuedCards];
-  if (choice.queueCard && CARD_BY_ID.has(choice.queueCard.id)) {
+  if (choice.queueCard && lookupCardById(choice.queueCard.id)) {
     nextQueued.push({
       id: choice.queueCard.id,
       delay: Math.max(1, (choice.queueCard.delay ?? 0) + 1),
@@ -708,7 +731,7 @@ export function invokeDragonSeal(state, rng = Math.random) {
 
   // Defer current card slightly only if it belongs to deck
   const nextQueued = [...(Array.isArray(state.queuedCards) ? state.queuedCards : [])];
-  if (CARD_BY_ID.has(state.currentCard.id) && !state.currentCard.isLegacyCard) {
+  if (lookupCardById(state.currentCard.id) && !state.currentCard.isLegacyCard) {
     nextQueued.push({ id: state.currentCard.id, delay: 3 });
   }
   const nextRecent = [...(Array.isArray(state.recentCardIds) ? state.recentCardIds : []), state.currentCard.id].slice(-RECENT_WINDOW);
@@ -817,7 +840,7 @@ export function rehydrateReign(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') {
     return null;
   }
-  if (typeof snapshot.currentCardId !== 'string' || !CARD_BY_ID.has(snapshot.currentCardId)) {
+  if (typeof snapshot.currentCardId !== 'string' || !lookupCardById(snapshot.currentCardId)) {
     return null;
   }
   if (!snapshot.emperor || typeof snapshot.emperor !== 'object' || !snapshot.emperor.name) {
@@ -838,7 +861,7 @@ export function rehydrateReign(snapshot) {
   const dynastyYear = normalizeDynastyYear(snapshot.dynastyYear ?? 1);
   const dynasty = getDynastyByIndex(dynastyIndex);
 
-  let currentCard = CARD_BY_ID.get(snapshot.currentCardId);
+  let currentCard = lookupCardById(snapshot.currentCardId);
   if (currentCard.id === DYNASTY_TRANSITION_CARD.id) {
     currentCard = buildTransitionCard(dynasty, getDynastyByIndex(dynastyIndex + 1));
   }
@@ -870,7 +893,7 @@ export function rehydrateReign(snapshot) {
             (entry) =>
               entry &&
               typeof entry.id === 'string' &&
-              CARD_BY_ID.has(entry.id) &&
+              Boolean(lookupCardById(entry.id)) &&
               Number.isFinite(entry.delay)
           )
           .map((entry) => ({ id: entry.id, delay: Math.max(0, Math.floor(entry.delay)) }))

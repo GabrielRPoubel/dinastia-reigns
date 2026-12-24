@@ -1,7 +1,4 @@
-import {
-  DYNASTY_CARDS,
-  DYNASTY_TRANSITION_CARD,
-} from './dynastyCards.js';
+const BASE_URL = import.meta.env?.BASE_URL ?? '/';
 
 export const CHARACTERS = {
   chanceler: {
@@ -13,7 +10,7 @@ export const CHARACTERS = {
     robeColor: '#8c2323',
     trimColor: '#c9973e',
     portraitType: 'chanceler',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/chanceler.jpg`,
+    portraitImage: `${BASE_URL}images/characters/chanceler.jpg`,
   },
   general: {
     id: 'general',
@@ -24,7 +21,7 @@ export const CHARACTERS = {
     robeColor: '#374151',
     trimColor: '#b91c1c',
     portraitType: 'general',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/general.jpg`,
+    portraitImage: `${BASE_URL}images/characters/general.jpg`,
   },
   astrologo: {
     id: 'astrologo',
@@ -35,7 +32,7 @@ export const CHARACTERS = {
     robeColor: '#1e3a5f',
     trimColor: '#d4af37',
     portraitType: 'astrologo',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/astrologo.jpg`,
+    portraitImage: `${BASE_URL}images/characters/astrologo.jpg`,
   },
   mercador: {
     id: 'mercador',
@@ -46,7 +43,7 @@ export const CHARACTERS = {
     robeColor: '#9a5b13',
     trimColor: '#fef3c7',
     portraitType: 'mercador',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/mercador.jpg`,
+    portraitImage: `${BASE_URL}images/characters/mercador.jpg`,
   },
   campones: {
     id: 'campones',
@@ -57,7 +54,7 @@ export const CHARACTERS = {
     robeColor: '#4d6b3c',
     trimColor: '#d6c7a1',
     portraitType: 'campones',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/campones.jpg`,
+    portraitImage: `${BASE_URL}images/characters/campones.jpg`,
   },
   eunuco: {
     id: 'eunuco',
@@ -68,7 +65,7 @@ export const CHARACTERS = {
     robeColor: '#4c1d45',
     trimColor: '#c9a227',
     portraitType: 'eunuco',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/eunuco.jpg`,
+    portraitImage: `${BASE_URL}images/characters/eunuco.jpg`,
   },
   imperatriz: {
     id: 'imperatriz',
@@ -79,7 +76,7 @@ export const CHARACTERS = {
     robeColor: '#a31c2e',
     trimColor: '#eab308',
     portraitType: 'imperatriz',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/imperatriz.jpg`,
+    portraitImage: `${BASE_URL}images/characters/imperatriz.jpg`,
   },
   emissario: {
     id: 'emissario',
@@ -90,7 +87,7 @@ export const CHARACTERS = {
     robeColor: '#57534e',
     trimColor: '#d97706',
     portraitType: 'emissario',
-    portraitImage: `${import.meta.env.BASE_URL}images/characters/emissario.jpg`,
+    portraitImage: `${BASE_URL}images/characters/emissario.jpg`,
   },
 };
 
@@ -128,14 +125,9 @@ export const DYNASTY_COSTUMES = {
 };
 
 export function getCharacterPortraitUrl(characterId, dynastyId = 'han') {
-  const base = `${import.meta.env.BASE_URL}images/characters`;
+  const base = `${BASE_URL}images/characters`;
   if (!dynastyId || dynastyId === 'han') {
     return `${base}/${characterId}.jpg`;
   }
   return `${base}/${dynastyId}/${characterId}.jpg`;
 }
-
-export const CARDS = [
-  ...DYNASTY_CARDS,
-  DYNASTY_TRANSITION_CARD,
-];

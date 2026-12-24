@@ -8,6 +8,7 @@ import {
   getDynastyByIndex,
 } from './data/emperors.js';
 import { getMissionById, refillActiveMissions } from './data/missions.js';
+import { loadDynastyDeck } from './data/decks/index.js';
 import { detectCapitalScene } from './data/capitalEvents.js';
 import {
   applyChoice,
@@ -29,7 +30,7 @@ import {
   updateDiplomacyLog,
 } from './engine/storyDirector.js';
 import {
-  isMuted,
+  getAudioSettings,
   playCardCommit,
   playChronicleOpen,
   playCoronation,
@@ -43,7 +44,9 @@ import {
   setSceneMood,
   startAmbience,
   stopAmbience,
+  toggleAmbienceMute,
   toggleMute,
+  toggleSfxMute,
 } from './engine/soundEngine.js';
 import { InkFilters } from './components/InkFilters.jsx';
 import { SumieCanvas } from './components/SumieCanvas.jsx';
@@ -110,14 +113,19 @@ export function App() {
       lineage
     );
 
-    const restoredReign = rehydrateReign(loaded.activeReign);
+    const savedActiveReign =
+      loaded.activeReign && typeof loaded.activeReign === 'object'
+        ? loaded.activeReign
+        : null;
+    const restoredReign = rehydrateReign(savedActiveReign);
+    const hasPendingSavedReign = Boolean(savedActiveReign?.currentCardId);
     const savedDynasty = getDynastyByIndex(dynastyIndex);
     const effectiveDynastyIndex =
-      restoredReign || unlockedDynastyIds.includes(savedDynasty.id)
+      restoredReign || hasPendingSavedReign || unlockedDynastyIds.includes(savedDynasty.id)
         ? dynastyIndex
         : 0;
     const effectiveDynastyYear =
-      restoredReign || unlockedDynastyIds.includes(savedDynasty.id)
+      restoredReign || hasPendingSavedReign || unlockedDynastyIds.includes(savedDynasty.id)
         ? dynastyYear
         : 1;
 
@@ -147,7 +155,7 @@ export function App() {
         lineage,
         dynastyIndex: initialGameState.dynastyIndex ?? effectiveDynastyIndex,
         dynastyYear: initialGameState.dynastyYear ?? effectiveDynastyYear,
-        activeReign: restoredReign ? loaded.activeReign : null,
+        activeReign: restoredReign ? savedActiveReign : hasPendingSavedReign ? savedActiveReign : null,
         activeMissionIds,
         completedMissionIds,
         seenEventIds,
@@ -168,12 +176,14 @@ export function App() {
   const [isSheetDragging, setIsSheetDragging] = useState(false);
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [pulseKey, setPulseKey] = useState(0);
-  const [muted, setMuted] = useState(() => isMuted());
+  const [audioSettings, setAudioSettings] = useState(() => getAudioSettings());
+  const [isAudioMenuOpen, setIsAudioMenuOpen] = useState(false);
   const [ceremonyDynasty, setCeremonyDynasty] = useState(null);
   const [missionToast, setMissionToast] = useState(null);
 
   const persistenceRef = useRef(persistence);
   const gameStateRef = useRef(gameState);
+  const audioControlRef = useRef(null);
   const ceremonyTimerRef = useRef(null);
   const missionToastTimerRef = useRef(null);
   const sheetTouchStartYRef = useRef(null);
@@ -221,6 +231,43 @@ export function App() {
     return getDynastyByIndex(gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0);
   }, [gameState.dynasty, gameState.dynastyIndex, persistence.dynastyIndex]);
 
+  // Lazy-load the active dynasty deck and hydrate pending saved reign or opening card
+  useEffect(() => {
+    const dynastyId = activeDynasty?.id;
+    if (!dynastyId) return undefined;
+    let cancelled = false;
+
+    loadDynastyDeck(dynastyId).then(() => {
+      if (cancelled) return;
+      const currentState = gameStateRef.current;
+      if (currentState?.currentCard || currentState?.status !== 'playing') {
+        return;
+      }
+
+      const currentPersistence = persistenceRef.current;
+      const saved = currentPersistence.activeReign;
+      const savedDynasty = saved
+        ? getDynastyByIndex(saved.dynastyIndex ?? 0)
+        : null;
+      const hydrated =
+        saved && savedDynasty?.id === dynastyId ? rehydrateReign(saved) : null;
+
+      const resolvedState =
+        hydrated ||
+        createNewReign(currentPersistence.lineage, {
+          dynastyIndex: currentState.dynastyIndex ?? currentPersistence.dynastyIndex ?? 0,
+          dynastyYear: currentState.dynastyYear ?? currentPersistence.dynastyYear ?? 1,
+        });
+
+      gameStateRef.current = resolvedState;
+      setGameState(resolvedState);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDynasty?.id]);
+
   // Preload dynasty-specific costumes whenever active dynasty changes
   useEffect(() => {
     const dynastyId = activeDynasty?.id;
@@ -230,6 +277,36 @@ export function App() {
       img.src = getCharacterPortraitUrl(c.id, dynastyId);
     }
   }, [activeDynasty?.id]);
+
+  // Prefetch next dynasty deck when approaching year 400 so transition is instant
+  useEffect(() => {
+    if (screen !== 'playing') return;
+    const yearNow = gameState.dynastyYear ?? 1;
+    if (yearNow < 380) return;
+    const nextIdx = ((gameState.dynastyIndex ?? 0) + 1) % DYNASTIES.length;
+    loadDynastyDeck(getDynastyByIndex(nextIdx).id);
+  }, [screen, gameState.dynastyYear, gameState.dynastyIndex]);
+
+  // Close audio mixer popover on outside click or Escape
+  useEffect(() => {
+    if (!isAudioMenuOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (audioControlRef.current && !audioControlRef.current.contains(event.target)) {
+        setIsAudioMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsAudioMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isAudioMenuOpen]);
 
   const activeCrises = useMemo(
     () => (screen === 'playing' ? getActiveCrises(gameState.stats) : []),
@@ -276,7 +353,7 @@ export function App() {
     }, MISSION_TOAST_DURATION_MS);
   }, []);
 
-  const handleSelectDynasty = useCallback((idx) => {
+  const handleSelectDynasty = useCallback(async (idx) => {
     const safeIndex = ((idx % DYNASTIES.length) + DYNASTIES.length) % DYNASTIES.length;
     const chosenDynasty = getDynastyByIndex(safeIndex);
     const current = persistenceRef.current;
@@ -288,24 +365,31 @@ export function App() {
       return;
     }
 
-    const nextReign = createNewReign(current.lineage, {
+    await loadDynastyDeck(chosenDynasty.id);
+    const latest = persistenceRef.current;
+    const latestUnlocked = normalizeUnlockedDynasties(
+      latest.unlockedDynastyIds,
+      latest.lineage
+    );
+
+    const nextReign = createNewReign(latest.lineage, {
       dynastyIndex: safeIndex,
       dynastyYear: 1,
     });
     const nextMissionIds = refillActiveMissions(
       [],
-      current.completedMissionIds,
+      latest.completedMissionIds,
       chosenDynasty.id,
       3
     );
 
     const updatedPersistence = {
-      ...current,
+      ...latest,
       dynastyIndex: safeIndex,
       dynastyYear: 1,
       activeReign: null,
       activeMissionIds: nextMissionIds,
-      unlockedDynastyIds: unlocked,
+      unlockedDynastyIds: latestUnlocked,
     };
 
     persistenceRef.current = updatedPersistence;
@@ -322,10 +406,27 @@ export function App() {
     setAmbienceDynasty(chosenDynasty.id);
   }, []);
 
-  const handleStart = useCallback(() => {
-    const activeId =
-      gameStateRef.current?.dynasty?.id ??
-      getDynastyByIndex(persistenceRef.current.dynastyIndex ?? 0).id;
+  const handleStart = useCallback(async () => {
+    const currentPersistence = persistenceRef.current;
+    const activeIdx =
+      gameStateRef.current?.dynastyIndex ?? currentPersistence.dynastyIndex ?? 0;
+    const activeDynastyObj = getDynastyByIndex(activeIdx);
+    const activeId = gameStateRef.current?.dynasty?.id ?? activeDynastyObj.id;
+
+    await loadDynastyDeck(activeId);
+    if (!gameStateRef.current?.currentCard && gameStateRef.current?.status === 'playing') {
+      const saved = persistenceRef.current.activeReign;
+      const hydrated = saved ? rehydrateReign(saved) : null;
+      const readyReign =
+        hydrated ||
+        createNewReign(persistenceRef.current.lineage, {
+          dynastyIndex: activeIdx,
+          dynastyYear: gameStateRef.current?.dynastyYear ?? persistenceRef.current.dynastyYear ?? 1,
+        });
+      gameStateRef.current = readyReign;
+      setGameState(readyReign);
+    }
+
     startAmbience(activeId);
     playCoronation(activeId);
     setPreviewDirection(null);
@@ -334,23 +435,26 @@ export function App() {
     setScreen('playing');
   }, []);
 
-  const handleNewReign = useCallback(() => {
+  const handleNewReign = useCallback(async () => {
     const current = persistenceRef.current;
     const dynastyIndex = current.dynastyIndex ?? 0;
     const chosenDynasty = getDynastyByIndex(dynastyIndex);
-    const nextReign = createNewReign(current.lineage, {
+    await loadDynastyDeck(chosenDynasty.id);
+
+    const latest = persistenceRef.current;
+    const nextReign = createNewReign(latest.lineage, {
       dynastyIndex,
       dynastyYear: 1,
       skipMemoryCard: true,
     });
     const nextMissionIds = refillActiveMissions(
-      current.activeMissionIds,
-      current.completedMissionIds,
+      latest.activeMissionIds,
+      latest.completedMissionIds,
       chosenDynasty.id,
       3
     );
     const updatedPersistence = {
-      ...current,
+      ...latest,
       dynastyYear: 1,
       activeReign: null,
       activeMissionIds: nextMissionIds,
@@ -574,26 +678,34 @@ export function App() {
     [triggerDynastyCeremony, triggerMissionToast]
   );
 
-  const handleRestart = useCallback(() => {
+  const handleRestart = useCallback(async () => {
     const current = persistenceRef.current;
     const interregnumYears = gameStateRef.current?.interregnumYears ?? 0;
-    const nextReign = createNewReign(current.lineage, {
-      dynastyIndex: current.dynastyIndex,
-      dynastyYear: current.dynastyYear,
+    const willAdvanceDynasty =
+      interregnumYears > 0 && (current.dynastyYear ?? 1) + interregnumYears > DYNASTY_DURATION;
+    const targetDynastyIndex = willAdvanceDynasty
+      ? ((current.dynastyIndex ?? 0) + 1) % DYNASTIES.length
+      : current.dynastyIndex ?? 0;
+    await loadDynastyDeck(getDynastyByIndex(targetDynastyIndex).id);
+
+    const latest = persistenceRef.current;
+    const nextReign = createNewReign(latest.lineage, {
+      dynastyIndex: latest.dynastyIndex,
+      dynastyYear: latest.dynastyYear,
       interregnumYears,
     });
     const nextMissionIds = refillActiveMissions(
-      current.activeMissionIds,
-      current.completedMissionIds,
+      latest.activeMissionIds,
+      latest.completedMissionIds,
       nextReign.dynasty.id,
       3
     );
     const nextUnlockedDynastyIds = normalizeUnlockedDynasties(
-      [...(current.unlockedDynastyIds || []), nextReign.dynasty.id],
-      current.lineage
+      [...(latest.unlockedDynastyIds || []), nextReign.dynasty.id],
+      latest.lineage
     );
     const updatedPersistence = {
-      ...current,
+      ...latest,
       dynastyIndex: nextReign.dynastyIndex,
       dynastyYear: nextReign.dynastyYear,
       activeReign: serializeReign(nextReign),
@@ -630,10 +742,28 @@ export function App() {
     setIsLineageOpen(false);
   }, []);
 
+  const handleToggleAudioMenu = useCallback(() => {
+    setIsAudioMenuOpen((prev) => !prev);
+  }, []);
+
+  const handleToggleAmbience = useCallback(() => {
+    const next = toggleAmbienceMute();
+    setAudioSettings(next);
+  }, []);
+
+  const handleToggleSfx = useCallback(() => {
+    const next = toggleSfxMute();
+    setAudioSettings(next);
+    if (!next.muted && !next.sfxMuted) {
+      playPaperHover();
+    }
+  }, []);
+
   const handleToggleMute = useCallback(() => {
-    const nextMuted = toggleMute();
-    setMuted(nextMuted);
-    if (!nextMuted) {
+    toggleMute();
+    const next = getAudioSettings();
+    setAudioSettings(next);
+    if (!next.muted && !next.sfxMuted) {
       playPaperHover();
     }
   }, []);
@@ -783,16 +913,80 @@ export function App() {
         </div>
       )}
 
-      {/* Discreet floating top-right audio toggle (available on all screens) */}
-      <button
-        type="button"
-        className="bell-toggle"
-        onClick={handleToggleMute}
-        aria-label={muted ? 'Ativar som' : 'Silenciar som'}
-        title={muted ? 'Ativar som' : 'Silenciar som'}
-      >
-        <BellIcon muted={muted} size={20} />
-      </button>
+      {/* Floating top-right bronze bell with separated audio mixer popover */}
+      <div className="audio-control-wrap" ref={audioControlRef}>
+        <button
+          type="button"
+          className={`bell-toggle${isAudioMenuOpen ? ' is-open' : ''}`}
+          onClick={handleToggleAudioMenu}
+          aria-expanded={isAudioMenuOpen}
+          aria-haspopup="menu"
+          aria-label="Controles de som"
+          title="Controles de som"
+        >
+          <BellIcon
+            muted={
+              audioSettings.muted ||
+              (audioSettings.ambienceMuted && audioSettings.sfxMuted)
+            }
+            size={20}
+          />
+        </button>
+
+        {isAudioMenuOpen && (
+          <div className="audio-popover" role="menu" aria-label="Configurações de áudio">
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={!audioSettings.muted && !audioSettings.ambienceMuted}
+              className={`audio-popover-row${
+                !audioSettings.muted && !audioSettings.ambienceMuted ? ' is-active' : ''
+              }`}
+              onClick={handleToggleAmbience}
+            >
+              <span className="audio-popover-copy">
+                <strong>Ambiente</strong>
+                <small>Riacho e pássaros</small>
+              </span>
+              <span className="audio-popover-state">
+                {!audioSettings.muted && !audioSettings.ambienceMuted ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={!audioSettings.muted && !audioSettings.sfxMuted}
+              className={`audio-popover-row${
+                !audioSettings.muted && !audioSettings.sfxMuted ? ' is-active' : ''
+              }`}
+              onClick={handleToggleSfx}
+            >
+              <span className="audio-popover-copy">
+                <strong>Música e Efeitos</strong>
+                <small>Guzheng e cartas</small>
+              </span>
+              <span className="audio-popover-state">
+                {!audioSettings.muted && !audioSettings.sfxMuted ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <div className="audio-popover-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              role="menuitem"
+              className="audio-popover-master"
+              onClick={handleToggleMute}
+            >
+              {audioSettings.muted ||
+              (audioSettings.ambienceMuted && audioSettings.sfxMuted)
+                ? 'Ativar tudo'
+                : 'Silenciar tudo'}
+            </button>
+          </div>
+        )}
+      </div>
 
       {screen === 'title' ? (
         <TitleScreen
@@ -802,7 +996,10 @@ export function App() {
             gameState.dynastyIndex ?? persistence.dynastyIndex ?? 0
           }
           unlockedDynastyIds={persistence.unlockedDynastyIds}
-          hasSavedReign={gameState.status === 'playing' && gameState.turn > 0}
+          hasSavedReign={
+            (gameState.status === 'playing' && gameState.turn > 0) ||
+            Boolean(persistence.activeReign && persistence.activeReign.turn > 0)
+          }
           onSelectDynasty={handleSelectDynasty}
           onStart={handleStart}
           onNewReign={handleNewReign}
@@ -925,7 +1122,8 @@ export function App() {
 
           {/* CENTER THEATER — Borderless Pillars + Audience Card / Editorial Edict */}
           <main className="center-theater">
-            {screen === 'playing' && gameState.currentCard ? (
+            {screen === 'playing' ? (
+              gameState.currentCard ? (
               <>
                 <StatusBars
                   stats={gameState.stats}
@@ -967,6 +1165,11 @@ export function App() {
                   onHoverSound={playPaperHover}
                 />
               </>
+              ) : (
+                <div className="deck-loading-note" role="status" aria-live="polite">
+                  Abrindo os anais da Dinastia {activeDynasty.name}...
+                </div>
+              )
             ) : (
               <DeathScreen
                 emperor={gameState.emperor}

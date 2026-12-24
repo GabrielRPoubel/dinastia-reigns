@@ -1,4 +1,6 @@
 const MUTE_STORAGE_KEY = 'mandato-do-ceu-muted';
+const AMBIENCE_MUTE_STORAGE_KEY = 'mandato-do-ceu-ambience-muted';
+const SFX_MUTE_STORAGE_KEY = 'mandato-do-ceu-sfx-muted';
 const PAPER_HOVER_THROTTLE_MS = 120;
 const GONG_FUNDAMENTAL = 73.42; // D2 — resonant imperial bronze fundamental
 
@@ -112,28 +114,30 @@ let ambienceWanted = false;
 let ambienceDynastyId = 'han';
 let ambienceNodes = null;
 
-function readInitialMuteState() {
+function readStorageFlag(key) {
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
       return false;
     }
-    return window.localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
+    return window.localStorage.getItem(key) === 'true';
   } catch {
     return false;
   }
 }
 
-let muted = readInitialMuteState();
-
-function persistMuteState(nextMuted) {
+function writeStorageFlag(key, value) {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(MUTE_STORAGE_KEY, String(nextMuted));
+      window.localStorage.setItem(key, String(Boolean(value)));
     }
   } catch {
     // Ignore storage errors (private mode, quota, sandboxed iframes).
   }
 }
+
+let muted = readStorageFlag(MUTE_STORAGE_KEY);
+let ambienceMuted = readStorageFlag(AMBIENCE_MUTE_STORAGE_KEY);
+let sfxMuted = readStorageFlag(SFX_MUTE_STORAGE_KEY);
 
 function nowMs() {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
@@ -522,7 +526,7 @@ function stopSafe(node) {
 
 // Gentle procedural calls of iconic Chinese birds (Hwamei, Bulbul, Bamboo Warbler, Red-Crowned Crane)
 function triggerChineseBirdCall(ctx, targetBus) {
-  if (!ctx || !targetBus || muted || !ambienceWanted) return;
+  if (!ctx || !targetBus || muted || ambienceMuted || !ambienceWanted) return;
 
   const start = ctx.currentTime + 0.02;
   const species = Math.floor(Math.random() * 4);
@@ -650,7 +654,7 @@ function teardownAmbienceNodes(immediate = false) {
 }
 
 function ensureAmbienceRunning() {
-  if (!ambienceWanted || muted || ambienceNodes) {
+  if (!ambienceWanted || muted || ambienceMuted || ambienceNodes) {
     return;
   }
   const ctx = ensureAudioGraph();
@@ -830,7 +834,7 @@ function ensureAmbienceRunning() {
         ? 1400 + Math.random() * 1400
         : 3000 + Math.random() * 3500;
       nodes.birdTimer = window.setTimeout(() => {
-        if (ambienceNodes !== nodes || muted || !ambienceWanted) return;
+        if (ambienceNodes !== nodes || muted || ambienceMuted || !ambienceWanted) return;
         triggerChineseBirdCall(ctx, bus);
         scheduleNextBird(false);
       }, delayMs);
@@ -871,25 +875,85 @@ export function setAmbienceDynasty(dynastyId = 'han') {
   }
 }
 
+export function getAudioSettings() {
+  return {
+    muted,
+    ambienceMuted,
+    sfxMuted,
+  };
+}
+
 export function isMuted() {
-  return muted;
+  return muted || (ambienceMuted && sfxMuted);
+}
+
+export function toggleAmbienceMute() {
+  if (muted) {
+    muted = false;
+    ambienceMuted = false;
+    writeStorageFlag(MUTE_STORAGE_KEY, false);
+    writeStorageFlag(AMBIENCE_MUTE_STORAGE_KEY, false);
+    if (ambienceWanted) {
+      ensureAmbienceRunning();
+    }
+    return getAudioSettings();
+  }
+
+  ambienceMuted = !ambienceMuted;
+  writeStorageFlag(AMBIENCE_MUTE_STORAGE_KEY, ambienceMuted);
+  if (ambienceMuted) {
+    teardownAmbienceNodes(false);
+  } else if (ambienceWanted) {
+    ensureAmbienceRunning();
+  }
+  return getAudioSettings();
+}
+
+export function toggleSfxMute() {
+  if (muted) {
+    muted = false;
+    sfxMuted = false;
+    writeStorageFlag(MUTE_STORAGE_KEY, false);
+    writeStorageFlag(SFX_MUTE_STORAGE_KEY, false);
+    if (ambienceWanted && !ambienceMuted) {
+      ensureAmbienceRunning();
+    }
+    return getAudioSettings();
+  }
+
+  sfxMuted = !sfxMuted;
+  writeStorageFlag(SFX_MUTE_STORAGE_KEY, sfxMuted);
+  if (sfxMuted && audioCtx) {
+    fadeOutActivePhrase(audioCtx, audioCtx.currentTime);
+  }
+  return getAudioSettings();
 }
 
 export function toggleMute() {
-  muted = !muted;
-  persistMuteState(muted);
+  const currentlyAllMuted = muted || (ambienceMuted && sfxMuted);
+  muted = !currentlyAllMuted;
+  writeStorageFlag(MUTE_STORAGE_KEY, muted);
   if (muted) {
     if (audioCtx) {
       fadeOutActivePhrase(audioCtx, audioCtx.currentTime);
     }
     teardownAmbienceNodes(false);
-  } else if (ambienceWanted) {
-    ensureAmbienceRunning();
+  } else {
+    if (ambienceMuted && sfxMuted) {
+      ambienceMuted = false;
+      sfxMuted = false;
+      writeStorageFlag(AMBIENCE_MUTE_STORAGE_KEY, false);
+      writeStorageFlag(SFX_MUTE_STORAGE_KEY, false);
+    }
+    if (ambienceWanted && !ambienceMuted) {
+      ensureAmbienceRunning();
+    }
   }
   return muted;
 }
 
 export function playCoronation(dynastyId = 'han') {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -939,6 +1003,7 @@ export function playCoronation(dynastyId = 'han') {
 }
 
 export function playPaperHover() {
+  if (muted || sfxMuted) return;
   const now = nowMs();
   if (now - lastPaperHoverAt < PAPER_HOVER_THROTTLE_MS) {
     return;
@@ -976,6 +1041,7 @@ export function playPaperHover() {
 }
 
 export function playCardCommit(direction = 'right', options = {}) {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1115,6 +1181,7 @@ export function playCardCommit(direction = 'right', options = {}) {
 }
 
 export function playDynastyChange(dynastyId = 'han') {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1219,6 +1286,7 @@ function triggerTaiguHit(ctx, dest, startTime, startFreq, endFreq, gainLevel, de
 }
 
 export function playDangerDrum() {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1232,6 +1300,7 @@ export function playDangerDrum() {
 }
 
 export function playDeathGong() {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1324,6 +1393,7 @@ export function playDeathGong() {
 }
 
 export function playChronicleOpen() {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1373,6 +1443,7 @@ export function playChronicleOpen() {
 }
 
 export function playMissionComplete() {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
@@ -1401,6 +1472,7 @@ export function playMissionComplete() {
 
 // Solemn Imperial Dragon Seal chime (bronze bell harmonic + ascending pentatonic flourish)
 export function playDragonSeal() {
+  if (muted || sfxMuted) return;
   const ctx = ensureAudioGraph();
   if (!ctx || !masterBus) {
     return;
