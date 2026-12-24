@@ -8,6 +8,40 @@ import { detectCapitalScene } from '../data/capitalEvents.js';
 
 const ROMAN_TIERS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 
+const MAP_SPRITE_BASE = `${import.meta.env.BASE_URL}images/map/`;
+
+const AVAILABLE_SPRITES = new Set([
+  'palace-grand',
+  'palace-wing',
+  'house-siheyuan',
+  'house-suburb',
+  'market-bazaar',
+  'pagoda',
+  'temple-altar',
+  'drum-tower',
+  'observatory',
+  'tree-pine',
+  'yurt-camp',
+  'siege-camp',
+  'ship-junk',
+]);
+
+function renderSpriteImage(name, { x, y, width, height, opacity = 1, key }) {
+  if (!AVAILABLE_SPRITES.has(name)) return null;
+  return (
+    <image
+      key={key}
+      href={`${MAP_SPRITE_BASE}${name}.png`}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      opacity={opacity}
+      preserveAspectRatio="xMidYMid meet"
+    />
+  );
+}
+
 function toRomanTier(tier) {
   return ROMAN_TIERS[tier] || 'I';
 }
@@ -118,7 +152,94 @@ function renderHipGableRoof({
  * Multi-courtyard residential ward (坊 / Siheyuan block)
  */
 function renderWardBlock({ ward, palette, isPoverty, isFestival, key }) {
-  const { x, y, w, h, courtyards = 2, roofTone = 'common' } = ward;
+  const { x, y, w, h, courtyards = 2, roofTone = 'common', minTier = 0 } = ward;
+  const isSuburb = minTier >= 5 || courtyards <= 1 || w * h < 340;
+  const spriteName = isSuburb ? 'house-suburb' : 'house-siheyuan';
+
+  if (AVAILABLE_SPRITES.has(spriteName)) {
+    const opacity = isPoverty ? 0.72 : 0.98;
+    const isWideStrip = w > h * 2.15 && w >= 32;
+    const isTallStrip = h > w * 1.9 && h >= 30;
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    let images = null;
+
+    if (isWideStrip) {
+      const s = Math.max(20, Math.min(w * 0.58, h * 2.1, 28));
+      images = [
+        renderSpriteImage(spriteName, {
+          x: x + w * 0.28 - s * 0.5,
+          y: cy - s * 0.54,
+          width: s,
+          height: s,
+          opacity,
+          key: `${key}-w0`,
+        }),
+        renderSpriteImage(spriteName, {
+          x: x + w * 0.72 - s * 0.5,
+          y: cy - s * 0.54,
+          width: s,
+          height: s,
+          opacity,
+          key: `${key}-w1`,
+        }),
+      ];
+    } else if (isTallStrip) {
+      const s = Math.max(20, Math.min(h * 0.58, w * 2.0, 28));
+      images = [
+        renderSpriteImage(spriteName, {
+          x: cx - s * 0.5,
+          y: y + h * 0.28 - s * 0.54,
+          width: s,
+          height: s,
+          opacity,
+          key: `${key}-t0`,
+        }),
+        renderSpriteImage(spriteName, {
+          x: cx - s * 0.5,
+          y: y + h * 0.72 - s * 0.54,
+          width: s,
+          height: s,
+          opacity,
+          key: `${key}-t1`,
+        }),
+      ];
+    } else {
+      const s = Math.max(22, Math.min(Math.max(w * 1.18, h * 1.24), Math.min(w, h) * 2.25, 48));
+      images = renderSpriteImage(spriteName, {
+        x: cx - s * 0.5,
+        y: cy - s * 0.54,
+        width: s,
+        height: s,
+        opacity,
+        key: `${key}-sp`,
+      });
+    }
+
+    return (
+      <g key={key}>
+        <ellipse
+          cx={cx}
+          cy={cy + h * 0.08}
+          rx={Math.max(9, w * 0.46)}
+          ry={Math.max(6, h * 0.36)}
+          fill={palette.ink}
+          opacity="0.11"
+        />
+        {images}
+        {isFestival && (
+          <circle
+            cx={cx}
+            cy={cy}
+            r="1.6"
+            fill="#f5b242"
+            opacity="0.82"
+          />
+        )}
+      </g>
+    );
+  }
+
   const roofFill = resolveRoofColor(palette, roofTone, isPoverty);
   const wallBg = isPoverty ? palette.fieldDry : palette.road;
   const hallH = Math.min(7.2, Math.max(4.4, h * 0.32));
@@ -224,6 +345,61 @@ function renderWardBlock({ ward, palette, isPoverty, isFestival, key }) {
  */
 function renderPalace({ palace, palette, isPoverty, forbiddenGlow, key }) {
   const { x, y, w, h, style = 'grand', roofColor = 'gold' } = palace;
+  const spriteName = style === 'grand' || style === 'island' ? 'palace-grand' : 'palace-wing';
+
+  if (AVAILABLE_SPRITES.has(spriteName)) {
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const isGrandLike = style === 'grand' || style === 'island';
+    const maxCap = isGrandLike ? 88 : 54;
+    const minFloor = style === 'island' ? 28 : isGrandLike ? 42 : 30;
+    const size = Math.max(minFloor, Math.min(w * 1.18, h * 1.9, maxCap));
+    const opacity = isPoverty ? 0.78 : 1;
+
+    return (
+      <g key={key}>
+        {forbiddenGlow && style === 'grand' && (
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={w * 0.76}
+            ry={h * 0.76}
+            fill={palette.roofGold}
+            opacity="0.34"
+            className="map-forbidden-aura"
+          />
+        )}
+        {style === 'island' && (
+          <ellipse
+            cx={cx}
+            cy={cy + 2}
+            rx={Math.max(15, w * 0.76)}
+            ry={Math.max(11, h * 0.72)}
+            fill={palette.field}
+            stroke={palette.waterDeep}
+            strokeWidth="1"
+          />
+        )}
+        <ellipse
+          cx={cx}
+          cy={cy + size * 0.14}
+          rx={size * 0.4}
+          ry={size * 0.18}
+          fill={palette.ink}
+          opacity="0.16"
+        />
+        {renderSpriteImage(spriteName, {
+          x: cx - size * 0.5,
+          y: cy - size * 0.56,
+          width: size,
+          height: size,
+          opacity,
+          key: `${key}-sp`,
+        })}
+      </g>
+    );
+  }
+
   const roofFill = resolveRoofColor(palette, roofColor, isPoverty);
   const isGrand = style === 'grand' || style === 'terrace';
 
@@ -340,6 +516,41 @@ function renderPalace({ palace, palette, isPoverty, forbiddenGlow, key }) {
  */
 function renderMonument({ monument, palette, isPoverty, key }) {
   const { type, x, y, scale = 1 } = monument;
+  const spriteMap = {
+    pagoda: { name: 'pagoda', size: 42, yAnchor: 0.78, shadowRy: 4.4 },
+    stupa: { name: 'pagoda', size: 38, yAnchor: 0.78, shadowRy: 4.2 },
+    altar: { name: 'temple-altar', size: 40, yAnchor: 0.58, shadowRy: 7.2 },
+    temple: { name: 'temple-altar', size: 34, yAnchor: 0.58, shadowRy: 6.2 },
+    drumtower: { name: 'drum-tower', size: 36, yAnchor: 0.64, shadowRy: 5.8 },
+    observatory: { name: 'observatory', size: 34, yAnchor: 0.56, shadowRy: 6.2 },
+  };
+  const spriteSpec = spriteMap[type] || spriteMap.pagoda;
+
+  if (spriteSpec && AVAILABLE_SPRITES.has(spriteSpec.name)) {
+    const s = spriteSpec.size * scale;
+    const opacity = isPoverty ? 0.76 : 1;
+    return (
+      <g key={key} transform={`translate(${x}, ${y})`}>
+        <ellipse
+          cx="0"
+          cy={s * 0.14}
+          rx={s * 0.28}
+          ry={spriteSpec.shadowRy * scale}
+          fill={palette.ink}
+          opacity="0.18"
+        />
+        {renderSpriteImage(spriteSpec.name, {
+          x: -s * 0.5,
+          y: -s * spriteSpec.yAnchor,
+          width: s,
+          height: s,
+          opacity,
+          key: `${key}-sp`,
+        })}
+      </g>
+    );
+  }
+
   const roof = resolveRoofColor(palette, 'primary', isPoverty);
   const roofAlt = resolveRoofColor(palette, 'secondary', isPoverty);
 
@@ -466,6 +677,43 @@ function renderMonument({ monument, palette, isPoverty, key }) {
  */
 function renderMarket({ market, palette, isPoverty, isFestival, key }) {
   const { x, y, w, h, stalls = 4 } = market;
+
+  if (AVAILABLE_SPRITES.has('market-bazaar')) {
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const size = Math.max(38, Math.min(Math.max(w, h) * 1.24, 58));
+    return (
+      <g key={key}>
+        {isFestival && (
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={size * 0.48}
+            ry={size * 0.34}
+            fill="#f5b242"
+            opacity="0.24"
+          />
+        )}
+        <ellipse
+          cx={cx}
+          cy={cy + size * 0.1}
+          rx={size * 0.42}
+          ry={size * 0.22}
+          fill={palette.ink}
+          opacity="0.12"
+        />
+        {renderSpriteImage('market-bazaar', {
+          x: cx - size * 0.5,
+          y: cy - size * 0.52,
+          width: size,
+          height: size,
+          opacity: isPoverty ? 0.68 : 0.98,
+          key: `${key}-sp`,
+        })}
+      </g>
+    );
+  }
+
   const awningPalette = isFestival
     ? ['#c6332a', '#d89b2c', '#2a6f59', '#b94b2a']
     : isPoverty
@@ -579,6 +827,30 @@ function renderTree(tree, palette, isBare, key) {
       </g>
     );
   }
+  if (AVAILABLE_SPRITES.has('tree-pine')) {
+    const size = Math.max(16, r * 4.4);
+    return (
+      <g key={key}>
+        <ellipse
+          cx={x}
+          cy={y + size * 0.16}
+          rx={size * 0.26}
+          ry={size * 0.11}
+          fill={palette.treeDark}
+          opacity="0.2"
+        />
+        {renderSpriteImage('tree-pine', {
+          x: x - size * 0.5,
+          y: y - size * 0.72,
+          width: size,
+          height: size,
+          opacity: 0.96,
+          key: `${key}-sp`,
+        })}
+      </g>
+    );
+  }
+
   return (
     <g key={key}>
       <circle cx={x + 1.1} cy={y + 1.4} r={r} fill={palette.treeDark} opacity="0.34" />
@@ -604,6 +876,30 @@ function renderSmokePlume(x, y, key, dark = true, scale = 1) {
 function renderJunk(x, y, angle, palette, isDiplomatic, key) {
   const safeY = Math.max(22, Math.min(344, y));
   const sc = isDiplomatic ? (y < 36 ? 0.88 : 1.05) : 0.82;
+
+  if (AVAILABLE_SPRITES.has('ship-junk')) {
+    const size = isDiplomatic ? 36 : 30;
+    const flipX = Math.abs(angle) > 90 ? -1 : 1;
+    const gentleTilt = Math.max(-10, Math.min(10, Math.sin((angle * Math.PI) / 180) * 10));
+    return (
+      <g key={key} transform={`translate(${x}, ${safeY}) scale(${sc})`}>
+        <g className="map-ship-bob">
+          <ellipse cx="0" cy="4.2" rx="13" ry="3.4" fill={palette.waterFoam} opacity="0.48" />
+          <g transform={`rotate(${gentleTilt}) scale(${flipX}, 1)`}>
+            {renderSpriteImage('ship-junk', {
+              x: -size * 0.5,
+              y: -size * 0.76,
+              width: size,
+              height: size,
+              opacity: 0.98,
+              key: `${key}-sp`,
+            })}
+          </g>
+        </g>
+      </g>
+    );
+  }
+
   return (
     <g key={key} transform={`translate(${x}, ${safeY}) rotate(${angle}) scale(${sc})`}>
       {/* Water wake */}
@@ -644,6 +940,30 @@ function renderJunk(x, y, angle, palette, isDiplomatic, key) {
 function renderCaravel(x, y, angle, palette) {
   const safeY = Math.max(28, Math.min(340, y));
   const sc = y < 36 ? 0.86 : 1;
+
+  if (AVAILABLE_SPRITES.has('ship-caravel')) {
+    const size = 40;
+    const flipX = Math.abs(angle) > 90 ? -1 : 1;
+    const gentleTilt = Math.max(-10, Math.min(10, Math.sin((angle * Math.PI) / 180) * 10));
+    return (
+      <g transform={`translate(${x}, ${safeY}) scale(${sc})`}>
+        <g className="map-ship-bob">
+          <ellipse cx="0" cy="4.5" rx="16" ry="3.8" fill={palette.waterFoam} opacity="0.52" />
+          <g transform={`rotate(${gentleTilt}) scale(${flipX}, 1)`}>
+            {renderSpriteImage('ship-caravel', {
+              x: -size * 0.5,
+              y: -size * 0.76,
+              width: size,
+              height: size,
+              opacity: 0.98,
+              key: 'caravel-sp',
+            })}
+          </g>
+        </g>
+      </g>
+    );
+  }
+
   return (
     <g transform={`translate(${x}, ${safeY}) rotate(${angle}) scale(${sc})`}>
       <g className="map-ship-bob">
@@ -1390,14 +1710,28 @@ export function CapitalMap({
                     })
                   )}
                   {/* Yuan Suburban Yurts */}
-                  {tYurts.map(([yx, yy], idx) => (
-                    <g key={`yurt-${t}-${idx}`}>
-                      <ellipse cx={yx + 1} cy={yy + 2} rx="6.2" ry="5.6" fill={palette.ink} opacity="0.18" />
-                      <circle cx={yx} cy={yy} r="6.2" fill="#f4efe5" stroke={palette.wall} strokeWidth="0.8" />
-                      <circle cx={yx} cy={yy} r="3.4" fill="none" stroke={palette.accent} strokeWidth="0.55" opacity="0.5" />
-                      <circle cx={yx} cy={yy} r="1.4" fill={palette.roofGold} />
-                    </g>
-                  ))}
+                  {tYurts.map(([yx, yy], idx) =>
+                    AVAILABLE_SPRITES.has('yurt-camp') ? (
+                      <g key={`yurt-${t}-${idx}`}>
+                        <ellipse cx={yx} cy={yy + 3.2} rx="7.6" ry="3.4" fill={palette.ink} opacity="0.16" />
+                        {renderSpriteImage('yurt-camp', {
+                          x: yx - 10,
+                          y: yy - 12,
+                          width: 20,
+                          height: 20,
+                          opacity: effects.poverty ? 0.74 : 0.98,
+                          key: `yurt-sp-${t}-${idx}`,
+                        })}
+                      </g>
+                    ) : (
+                      <g key={`yurt-${t}-${idx}`}>
+                        <ellipse cx={yx + 1} cy={yy + 2} rx="6.2" ry="5.6" fill={palette.ink} opacity="0.18" />
+                        <circle cx={yx} cy={yy} r="6.2" fill="#f4efe5" stroke={palette.wall} strokeWidth="0.8" />
+                        <circle cx={yx} cy={yy} r="3.4" fill="none" stroke={palette.accent} strokeWidth="0.55" opacity="0.5" />
+                        <circle cx={yx} cy={yy} r="1.4" fill={palette.roofGold} />
+                      </g>
+                    )
+                  )}
                   {/* Ceremonial Paifang Arches */}
                   {tArches.map((arch, idx) => (
                     <g
@@ -1573,14 +1907,28 @@ export function CapitalMap({
             {/* War: Siege Camps, Arcing Fire Arrows, Smoke Plumes */}
             {effects.war && (
               <g className="map-war-layer">
-                {(eventAnchors?.siegeCamps || [[38, 118], [322, 124]]).map(([sx, sy], idx) => (
-                  <g key={`sc-${idx}`} transform={`translate(${sx}, ${sy})`}>
-                    <polygon points="0,-10 -10,6 10,6" fill="#7c201a" stroke="#f7e6cb" strokeWidth="0.9" />
-                    <polygon points="14,-2 6,10 22,10" fill="#5e1915" stroke="#f7e6cb" strokeWidth="0.75" />
-                    <line x1="0" y1="-10" x2="0" y2="-18" stroke={palette.ink} strokeWidth="0.9" />
-                    <path d="M 0 -18 L 10 -15 L 0 -12 Z" fill="#c73226" />
-                  </g>
-                ))}
+                {(eventAnchors?.siegeCamps || [[38, 118], [322, 124]]).map(([sx, sy], idx) =>
+                  AVAILABLE_SPRITES.has('siege-camp') ? (
+                    <g key={`sc-${idx}`} transform={`translate(${sx}, ${sy})`}>
+                      <ellipse cx="0" cy="4" rx="14" ry="5.5" fill={palette.ink} opacity="0.18" />
+                      {renderSpriteImage('siege-camp', {
+                        x: -17,
+                        y: -20,
+                        width: 34,
+                        height: 34,
+                        opacity: 0.98,
+                        key: `sc-sp-${idx}`,
+                      })}
+                    </g>
+                  ) : (
+                    <g key={`sc-${idx}`} transform={`translate(${sx}, ${sy})`}>
+                      <polygon points="0,-10 -10,6 10,6" fill="#7c201a" stroke="#f7e6cb" strokeWidth="0.9" />
+                      <polygon points="14,-2 6,10 22,10" fill="#5e1915" stroke="#f7e6cb" strokeWidth="0.75" />
+                      <line x1="0" y1="-10" x2="0" y2="-18" stroke={palette.ink} strokeWidth="0.9" />
+                      <path d="M 0 -18 L 10 -15 L 0 -12 Z" fill="#c73226" />
+                    </g>
+                  )
+                )}
                 {/* Arcing fire arrows from siege camps toward the city walls */}
                 {(eventAnchors?.siegeCamps || [[38, 118], [322, 124]]).slice(0, 2).map(([sx, sy], idx) => {
                   const tx = sx + (palaceCenter[0] - sx) * 0.56;
