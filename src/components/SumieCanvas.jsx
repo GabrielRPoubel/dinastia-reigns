@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { drawDynastyBackdrop } from './dynastyBackdrops.js';
 
 const MAX_DPR = 2;
 const INK_MOTE_COUNT = 28;
@@ -1193,105 +1194,6 @@ function drawRidgeDian(ctx, width, height, spec, dianData, shiftX, shiftY, r, g,
   ctx.restore();
 }
 
-function drawCliffPagoda(ctx, width, height, spec, anchor, px, py, time, theme, mood) {
-  const shiftX = -px * spec.parallaxX + Math.sin(time * 0.08 + spec.seedPhase) * 2.5;
-  const shiftY = -py * spec.parallaxY;
-  const x = anchor.u * width + shiftX;
-  const ridgeY = evaluateRidgeY(spec, anchor.u, theme.ridgeRelief, theme.cragWeight);
-  const y = ridgeY * height + shiftY;
-  const minDim = Math.min(width, height);
-  const s = clamp(minDim / 900, 0.7, 1.24);
-
-  const darkBoost = 1 + mood.deadFactor * 0.36 + mood.ceuLow * 0.18;
-  const ridgeColor = theme.ridges[1];
-  const [r, g, b] = applyAshDesat(
-    lerp(ridgeColor[0] - 4, 24, mood.deadFactor * 0.52),
-    lerp(ridgeColor[1] - 4, 30, mood.deadFactor * 0.48),
-    lerp(ridgeColor[2] - 2, 38, mood.deadFactor * 0.56),
-    mood.tesouroLow * 0.65
-  );
-  const baseAlpha = Math.min(0.38, 0.23 * darkBoost);
-
-  ctx.save();
-  ctx.translate(x, y + 1.5 * s);
-  ctx.scale(s, s);
-
-  const baseGrad = ctx.createLinearGradient(0, -4, 0, 5);
-  baseGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.92).toFixed(4)})`);
-  baseGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-  ctx.fillStyle = baseGrad;
-  ctx.beginPath();
-  ctx.moveTo(-9.5, 4.5);
-  ctx.lineTo(-7.2, -2.5);
-  ctx.lineTo(7.2, -2.5);
-  ctx.lineTo(9.5, 4.5);
-  ctx.closePath();
-  ctx.fill();
-
-  const tiers = [
-    { yBottom: -2.2, wallH: 5.4, wallW: 5.6, eaveW: 11.4, roofH: 3.1, lift: 1.5 },
-    { yBottom: -9.8, wallH: 4.8, wallW: 4.4, eaveW: 9.2, roofH: 2.7, lift: 1.35 },
-    { yBottom: -16.6, wallH: 4.2, wallW: 3.3, eaveW: 7.2, roofH: 2.5, lift: 1.2 },
-  ];
-
-  for (let i = 0; i < tiers.length; i += 1) {
-    const t = tiers[i];
-    const wallTop = t.yBottom - t.wallH;
-    const roofPeak = wallTop - t.roofH;
-
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.72).toFixed(4)})`;
-    ctx.fillRect(-t.wallW, wallTop, t.wallW * 2, t.wallH);
-
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 1.05).toFixed(4)})`;
-    ctx.beginPath();
-    ctx.moveTo(0, roofPeak);
-    ctx.quadraticCurveTo(t.eaveW * 0.48, wallTop - 0.1, t.eaveW, wallTop - t.lift);
-    ctx.quadraticCurveTo(t.eaveW * 0.72, wallTop + 1.0, t.wallW * 0.95, wallTop + 0.6);
-    ctx.lineTo(-t.wallW * 0.95, wallTop + 0.6);
-    ctx.quadraticCurveTo(-t.eaveW * 0.72, wallTop + 1.0, -t.eaveW, wallTop - t.lift);
-    ctx.quadraticCurveTo(-t.eaveW * 0.48, wallTop - 0.1, 0, roofPeak);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.98).toFixed(4)})`;
-  ctx.lineWidth = 1.0;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, -23.1);
-  ctx.lineTo(0, -30.2);
-  ctx.stroke();
-
-  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.95).toFixed(4)})`;
-  ctx.beginPath();
-  ctx.arc(0, -26.2, 1.05, 0, Math.PI * 2);
-  ctx.fill();
-
-  const sidePines = [
-    { px: -14.5, py: 1.5, h: 7.2, lean: -2.6 },
-    { px: 12.8, py: 2.2, h: 5.8, lean: 2.2 },
-  ];
-  for (let i = 0; i < sidePines.length; i += 1) {
-    const p = sidePines[i];
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.76).toFixed(4)})`;
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(p.px, p.py + 1);
-    ctx.quadraticCurveTo(p.px + p.lean * 0.35, p.py - p.h * 0.5, p.px + p.lean, p.py - p.h);
-    ctx.stroke();
-
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(baseAlpha * 0.72).toFixed(4)})`;
-    ctx.beginPath();
-    ctx.ellipse(p.px + p.lean * 0.85, p.py - p.h * 0.82, 3.4, 1.15, p.lean * 0.04, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(p.px + p.lean * 1.05, p.py - p.h * 1.02, 2.3, 0.9, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
 function drawMountainRidge(ctx, width, height, spec, ridgeIdx, pts, dianData, px, py, time, theme, mood) {
   const shiftX = -px * spec.parallaxX + Math.sin(time * 0.08 + spec.seedPhase) * 2.5;
   const shiftY = -py * spec.parallaxY;
@@ -1890,7 +1792,7 @@ function drawInkMotes(ctx, width, height, motes, px, py, time, theme, deadFactor
   ctx.restore();
 }
 
-function drawDynastyPetals(ctx, width, height, petals, px, py, time, theme, mood) {
+function drawDynastyPetals(ctx, width, height, petals, px, py, time, theme, mood, season = 'primavera') {
   ctx.save();
   for (let i = 0; i < petals.length; i += 1) {
     const p = petals[i];
@@ -1904,10 +1806,32 @@ function drawDynastyPetals(ctx, width, height, petals, px, py, time, theme, mood
     const flipScale = 0.42 + 0.58 * Math.abs(Math.cos(time * p.flipSpeed + p.flipPhase));
 
     const paletteRgb = theme.petalPalette[p.shadeIdx];
+    // Blend base dynasty petal toward subtle seasonal tone
+    let baseR = paletteRgb[0];
+    let baseG = paletteRgb[1];
+    let baseB = paletteRgb[2];
+    if (season === 'primavera') {
+      baseR = lerp(baseR, 218, 0.35);
+      baseG = lerp(baseG, 148, 0.35);
+      baseB = lerp(baseB, 152, 0.35);
+    } else if (season === 'outono') {
+      baseR = lerp(baseR, 198, 0.58);
+      baseG = lerp(baseG, 128, 0.58);
+      baseB = lerp(baseB, 46, 0.58);
+    } else if (season === 'inverno') {
+      baseR = lerp(baseR, 240, 0.85);
+      baseG = lerp(baseG, 244, 0.85);
+      baseB = lerp(baseB, 250, 0.85);
+    } else if (season === 'verao') {
+      baseR = lerp(baseR, 94, 0.42);
+      baseG = lerp(baseG, 134, 0.42);
+      baseB = lerp(baseB, 152, 0.42);
+    }
+
     // Shift petals toward parched autumn ochre-rust when povo is critically low
-    const autumnR = lerp(paletteRgb[0], 158, mood.povoLow * 0.68);
-    const autumnG = lerp(paletteRgb[1], 92, mood.povoLow * 0.68);
-    const autumnB = lerp(paletteRgb[2], 44, mood.povoLow * 0.68);
+    const autumnR = lerp(baseR, 158, mood.povoLow * 0.68);
+    const autumnG = lerp(baseG, 92, mood.povoLow * 0.68);
+    const autumnB = lerp(baseB, 44, mood.povoLow * 0.68);
 
     const [r, g, b] = applyAshDesat(
       lerp(autumnR, 118, mood.deadFactor * 0.5),
@@ -1915,20 +1839,34 @@ function drawDynastyPetals(ctx, width, height, petals, px, py, time, theme, mood
       lerp(autumnB, 44, mood.deadFactor * 0.5),
       mood.tesouroLow * 0.68
     );
-    const alpha = p.alpha * visibility * lerp(1, 0.68, mood.deadFactor);
+    const alpha = p.alpha * visibility * lerp(1, 0.68, mood.deadFactor) * (season === 'inverno' ? 1.15 : 1);
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(p.rot);
-    ctx.scale(1, flipScale);
+    if (season === 'inverno') {
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(0.88, alpha).toFixed(4)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1.2, p.size * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (season === 'verao') {
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(0.5, alpha * 0.72).toFixed(4)})`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, -p.size * 1.1);
+      ctx.lineTo(-p.size * 0.35, p.size * 1.1);
+      ctx.stroke();
+    } else {
+      ctx.rotate(p.rot);
+      ctx.scale(1, flipScale);
 
-    const s = p.size;
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(4)})`;
-    ctx.beginPath();
-    ctx.moveTo(0, -s * 1.15);
-    ctx.bezierCurveTo(s * 0.95, -s * 0.55, s * 0.85, s * 0.65, 0, s * 1.15);
-    ctx.bezierCurveTo(-s * 0.85, s * 0.65, -s * 0.95, -s * 0.55, 0, -s * 1.15);
-    ctx.fill();
+      const s = p.size;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(4)})`;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.15);
+      ctx.bezierCurveTo(s * 0.95, -s * 0.55, s * 0.85, s * 0.65, 0, s * 1.15);
+      ctx.bezierCurveTo(-s * 0.85, s * 0.65, -s * 0.95, -s * 0.55, 0, -s * 1.15);
+      ctx.fill();
+    }
     ctx.restore();
   }
   ctx.restore();
@@ -2085,14 +2023,14 @@ function computeTargetMood(state) {
   };
 }
 
-export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
+export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han', season = 'primavera' }) {
   const canvasRef = useRef(null);
-  const stateRef = useRef({ stats, screen, dynastyId });
+  const stateRef = useRef({ stats, screen, dynastyId, season });
 
   // Sync latest React props into ref inside useEffect without tearing down the canvas loop
   useEffect(() => {
-    stateRef.current = { stats, screen, dynastyId };
-  }, [stats, screen, dynastyId]);
+    stateRef.current = { stats, screen, dynastyId, season };
+  }, [stats, screen, dynastyId, season]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -2141,6 +2079,17 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
 
     const initialTheme = DYNASTY_THEMES[stateRef.current.dynastyId] || DYNASTY_THEMES.han;
     const currentTheme = cloneTheme(initialTheme);
+    const initialDynId = DYNASTY_THEMES[stateRef.current.dynastyId]
+      ? stateRef.current.dynastyId
+      : 'han';
+    const dynastyWeights = {
+      han: initialDynId === 'han' ? 1 : 0,
+      tang: initialDynId === 'tang' ? 1 : 0,
+      song: initialDynId === 'song' ? 1 : 0,
+      ming: initialDynId === 'ming' ? 1 : 0,
+      qin: initialDynId === 'qin' ? 1 : 0,
+      yuan: initialDynId === 'yuan' ? 1 : 0,
+    };
 
     function spawnInkBurst(detail) {
       const dir = detail?.direction === 'left' ? -1 : detail?.direction === 'right' ? 1 : 0;
@@ -2230,15 +2179,14 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       // 5. Gliding ink cranes in the upper scroll sky
       drawInkCranes(ctx, width, height, cranes, px, py, time, currentTheme, mood);
 
-      // 6. Layered Shan Shui ridges, cliff pagoda, dian pines, war smoke/embers, and mist ribbons
+      // 6. Layered Shan Shui ridges, unique dynasty panorama, dian pines, war smoke/embers, and mist ribbons
       for (let i = 0; i < RIDGE_SPECS.length; i += 1) {
         if (i === 1) {
-          drawCliffPagoda(
+          drawDynastyBackdrop(
             ctx,
             width,
             height,
-            RIDGE_SPECS[1],
-            pagodaAnchor,
+            dynastyWeights,
             px,
             py,
             time,
@@ -2313,7 +2261,7 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       // 9. Ambient motes, Yuan steppe dust, dynasty petals / autumn gale, antique gold-leaf flecks
       drawInkMotes(ctx, width, height, motes, px, py, time, currentTheme, mood.deadFactor);
       drawSteppeDust(ctx, width, height, steppeDust, px, py, time, currentTheme, mood);
-      drawDynastyPetals(ctx, width, height, petals, px, py, time, currentTheme, mood);
+      drawDynastyPetals(ctx, width, height, petals, px, py, time, currentTheme, mood, stateRef.current.season);
       drawGoldLeafFlecks(
         ctx,
         width,
@@ -2490,9 +2438,15 @@ export function SumieCanvas({ stats, screen = 'playing', dynastyId = 'han' }) {
       mood.tesouroHigh = lerp(mood.tesouroHigh, target.tesouroHigh, moodEase);
       mood.deadFactor = lerp(mood.deadFactor, target.deadFactor, moodEase * 0.7);
 
-      const targetTheme = DYNASTY_THEMES[stateRef.current.dynastyId] || DYNASTY_THEMES.han;
+      const activeDynKey = DYNASTY_THEMES[stateRef.current.dynastyId]
+        ? stateRef.current.dynastyId
+        : 'han';
+      const targetTheme = DYNASTY_THEMES[activeDynKey];
       const themeEase = 1 - Math.exp(-dt * 2.8);
       easeTheme(currentTheme, targetTheme, themeEase);
+      for (const id of Object.keys(dynastyWeights)) {
+        dynastyWeights[id] = lerp(dynastyWeights[id], id === activeDynKey ? 1 : 0, themeEase);
+      }
 
       stepParticles(dt);
       paintScene(elapsed);

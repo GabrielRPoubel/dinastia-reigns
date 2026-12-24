@@ -27,6 +27,10 @@ function getCommitThreshold(pointerType = null) {
 export function SwipeCard({
   card,
   dynastyId = 'han',
+  echoHint = null,
+  advisorMood = 'neutro',
+  dragonSealUsed = false,
+  onInvokeDragonSeal = null,
   onChoose,
   onPreviewChange,
   onHoverSound,
@@ -415,6 +419,9 @@ export function SwipeCard({
                 <span>{card.eventTitle}</span>
               </div>
             )}
+            {echoHint && (
+              <div className="card-echo-hint">{echoHint}</div>
+            )}
             <span className="petition-watermark" aria-hidden="true">
               {character.hanzi}
             </span>
@@ -548,7 +555,16 @@ export function SwipeCard({
               <CharacterPortrait character={character} dynastyId={dynastyId} />
 
               <div className="character-meta">
-                <span className="character-role">{character.role}</span>
+                <span className="character-role">
+                  {character.role}
+                  {advisorMood !== 'neutro' && (
+                    <span
+                      className={`advisor-mood-dot advisor-mood-dot--${advisorMood}`}
+                      title={advisorMood === 'leal' ? 'Conselheiro leal' : 'Conselheiro ressentido'}
+                      aria-label={advisorMood === 'leal' ? 'Conselheiro leal' : 'Conselheiro ressentido'}
+                    />
+                  )}
+                </span>
                 <h2 className="character-name">{character.name}</h2>
               </div>
             </div>
@@ -594,6 +610,30 @@ export function SwipeCard({
           </span>
         </button>
       </div>
+
+      {typeof onInvokeDragonSeal === 'function' && (
+        <button
+          type="button"
+          className={`dragon-seal-btn${dragonSealUsed ? ' is-used' : ''}`}
+          disabled={dragonSealUsed}
+          onClick={onInvokeDragonSeal}
+          title={
+            dragonSealUsed
+              ? 'Selo do Dragão já usado neste reinado'
+              : 'Selo do Dragão: acalma o pilar mais crítico e adia esta audiência (1× por reinado)'
+          }
+          aria-label={
+            dragonSealUsed
+              ? 'Selo do Dragão já utilizado neste reinado'
+              : 'Invocar Selo do Dragão'
+          }
+        >
+          <span className="dragon-seal-chop" aria-hidden="true">龍</span>
+          <span className="dragon-seal-label">
+            {dragonSealUsed ? 'Selo Usado' : 'Selo do Dragão'}
+          </span>
+        </button>
+      )}
     </div>
   );
 }

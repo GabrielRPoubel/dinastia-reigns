@@ -511,6 +511,110 @@ function fadeOutActivePhrase(ctx, startTime) {
   }
 }
 
+function stopSafe(node) {
+  if (!node) return;
+  try {
+    node.stop();
+  } catch {
+    // ignore already stopped node
+  }
+}
+
+// Gentle procedural calls of iconic Chinese birds (Hwamei, Bulbul, Bamboo Warbler, Red-Crowned Crane)
+function triggerChineseBirdCall(ctx, targetBus) {
+  if (!ctx || !targetBus || muted || !ambienceWanted) return;
+
+  const start = ctx.currentTime + 0.02;
+  const species = Math.floor(Math.random() * 4);
+  const out = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+  if (out) {
+    out.pan.setValueAtTime((Math.random() - 0.5) * 1.1, start);
+    out.connect(targetBus);
+  }
+  const dest = out || targetBus;
+
+  const playNote = (f0, f1, offset, dur, peak, vibRate = 0, vibDepth = 0) => {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const t0 = start + offset;
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(120, f1), t0 + dur);
+
+    let vib = null;
+    if (vibRate > 0 && vibDepth > 0) {
+      vib = ctx.createOscillator();
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(vibRate, t0);
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(vibDepth, t0);
+      vib.connect(vGain);
+      vGain.connect(osc.frequency);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.035, dur * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    osc.connect(gain);
+    gain.connect(dest);
+
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.04);
+    if (vib) {
+      vib.start(t0);
+      vib.stop(t0 + dur + 0.04);
+    }
+  };
+
+  if (species === 0) {
+    // Hwamei (畫眉) — lyrical 3-note melodious song with delicate vibrato
+    playNote(2150, 2680, 0.0, 0.22, 0.014, 18, 28);
+    playNote(2860, 2320, 0.28, 0.19, 0.012, 16, 22);
+    playNote(2480, 3120, 0.54, 0.31, 0.016, 22, 34);
+  } else if (species === 1) {
+    // Chinese Bulbul (白頭鵯) — crisp two-syllable trill
+    playNote(3200, 2450, 0.0, 0.11, 0.013);
+    playNote(2700, 3550, 0.16, 0.14, 0.015, 24, 30);
+  } else if (species === 2) {
+    // Bamboo Warbler (竹葉鶯) — soft silvery descending chirp
+    playNote(3600, 2620, 0.0, 0.18, 0.011, 14, 18);
+    playNote(3180, 2740, 0.26, 0.15, 0.01);
+  } else {
+    // Red-Crowned Crane (丹頂鶴) — distant serene mist call
+    playNote(1080, 1240, 0.0, 0.42, 0.011, 6, 12);
+    playNote(1180, 980, 0.48, 0.46, 0.009, 5, 10);
+  }
+
+  if (out && typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+    window.setTimeout(() => {
+      try {
+        out.disconnect();
+      } catch {
+        // ignore
+      }
+    }, 1500);
+  }
+}
+
+function stopAmbienceAudioNodes(nodes) {
+  stopSafe(nodes.windSource);
+  stopSafe(nodes.windLfo);
+  stopSafe(nodes.streamSource);
+  stopSafe(nodes.streamLfo);
+  stopSafe(nodes.babbleSource);
+  stopSafe(nodes.babbleLfo);
+  stopSafe(nodes.babbleAmpLfo);
+  stopSafe(nodes.droneRoot);
+  stopSafe(nodes.droneFifth);
+  stopSafe(nodes.droneLfo);
+  try {
+    nodes.bus.disconnect();
+  } catch {
+    // ignore
+  }
+}
+
 function teardownAmbienceNodes(immediate = false) {
   if (!ambienceNodes) {
     return;
@@ -518,26 +622,14 @@ function teardownAmbienceNodes(immediate = false) {
   const nodes = ambienceNodes;
   ambienceNodes = null;
 
+  if (nodes.birdTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(nodes.birdTimer);
+    nodes.birdTimer = null;
+  }
+
   const ctx = audioCtx;
   if (!ctx || immediate) {
-    try {
-      nodes.windSource.stop();
-    } catch {
-      // ignore
-    }
-    try {
-      nodes.windLfo.stop();
-      nodes.droneRoot.stop();
-      nodes.droneFifth.stop();
-      nodes.droneLfo.stop();
-    } catch {
-      // ignore
-    }
-    try {
-      nodes.bus.disconnect();
-    } catch {
-      // ignore
-    }
+    stopAmbienceAudioNodes(nodes);
     return;
   }
 
@@ -552,20 +644,7 @@ function teardownAmbienceNodes(immediate = false) {
 
   if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
     window.setTimeout(() => {
-      try {
-        nodes.windSource.stop();
-        nodes.windLfo.stop();
-        nodes.droneRoot.stop();
-        nodes.droneFifth.stop();
-        nodes.droneLfo.stop();
-      } catch {
-        // ignore
-      }
-      try {
-        nodes.bus.disconnect();
-      } catch {
-        // ignore
-      }
+      stopAmbienceAudioNodes(nodes);
     }, 520);
   }
 }
@@ -587,7 +666,7 @@ function ensureAmbienceRunning() {
   bus.gain.exponentialRampToValueAtTime(1, start + 1.4);
   bus.connect(masterBus);
 
-  // 1. Whisper-soft mountain breeze through silk scroll
+  // 1. Soft mountain breeze through silk scroll (delicate background layer)
   const windSource = ctx.createBufferSource();
   windSource.buffer = noiseBuffer;
   windSource.loop = true;
@@ -608,27 +687,93 @@ function ensureAmbienceRunning() {
   windLfoDepth.connect(windFilter.frequency);
 
   const windGain = ctx.createGain();
-  windGain.gain.setValueAtTime(0.014, start);
+  windGain.gain.setValueAtTime(0.009, start);
 
   windSource.connect(windFilter);
   windFilter.connect(windGain);
   windGain.connect(bus);
 
-  // 2. Barely-there warm silk-string harmonic drone tuned to dynasty mode
+  // 2. Gentle mountain brook (smooth low waterbed + subtle stone babble)
+  const streamSource = ctx.createBufferSource();
+  streamSource.buffer = noiseBuffer;
+  streamSource.loop = true;
+
+  const streamBand = ctx.createBiquadFilter();
+  streamBand.type = 'bandpass';
+  streamBand.frequency.setValueAtTime(720, start);
+  streamBand.Q.value = 0.75;
+
+  const streamLowpass = ctx.createBiquadFilter();
+  streamLowpass.type = 'lowpass';
+  streamLowpass.frequency.setValueAtTime(2200, start);
+
+  const streamLfo = ctx.createOscillator();
+  streamLfo.type = 'sine';
+  streamLfo.frequency.setValueAtTime(0.18, start);
+
+  const streamLfoDepth = ctx.createGain();
+  streamLfoDepth.gain.setValueAtTime(190, start);
+  streamLfo.connect(streamLfoDepth);
+  streamLfoDepth.connect(streamBand.frequency);
+
+  const streamGain = ctx.createGain();
+  streamGain.gain.setValueAtTime(0.022, start);
+
+  streamSource.connect(streamBand);
+  streamBand.connect(streamLowpass);
+  streamLowpass.connect(streamGain);
+  streamGain.connect(bus);
+
+  // Secondary gentle babbling shimmer over pebbles
+  const babbleSource = ctx.createBufferSource();
+  babbleSource.buffer = noiseBuffer;
+  babbleSource.loop = true;
+
+  const babbleBand = ctx.createBiquadFilter();
+  babbleBand.type = 'bandpass';
+  babbleBand.frequency.setValueAtTime(2350, start);
+  babbleBand.Q.value = 2.2;
+
+  const babbleLfo = ctx.createOscillator();
+  babbleLfo.type = 'sine';
+  babbleLfo.frequency.setValueAtTime(0.37, start);
+
+  const babbleLfoDepth = ctx.createGain();
+  babbleLfoDepth.gain.setValueAtTime(520, start);
+  babbleLfo.connect(babbleLfoDepth);
+  babbleLfoDepth.connect(babbleBand.frequency);
+
+  const babbleGain = ctx.createGain();
+  babbleGain.gain.setValueAtTime(0.0085, start);
+
+  const babbleAmpLfo = ctx.createOscillator();
+  babbleAmpLfo.type = 'sine';
+  babbleAmpLfo.frequency.setValueAtTime(0.29, start);
+
+  const babbleAmpDepth = ctx.createGain();
+  babbleAmpDepth.gain.setValueAtTime(0.0038, start);
+  babbleAmpLfo.connect(babbleAmpDepth);
+  babbleAmpDepth.connect(babbleGain.gain);
+
+  babbleSource.connect(babbleBand);
+  babbleBand.connect(babbleGain);
+  babbleGain.connect(bus);
+
+  // 3. Barely-there warm silk-string harmonic drone tuned to dynasty mode
   const droneFilter = ctx.createBiquadFilter();
   droneFilter.type = 'lowpass';
   droneFilter.frequency.setValueAtTime(320, start);
   droneFilter.Q.value = 0.6;
 
   const droneGain = ctx.createGain();
-  droneGain.gain.setValueAtTime(0.0085, start);
+  droneGain.gain.setValueAtTime(0.006, start);
 
   const droneLfo = ctx.createOscillator();
   droneLfo.type = 'sine';
   droneLfo.frequency.setValueAtTime(0.11, start);
 
   const droneLfoDepth = ctx.createGain();
-  droneLfoDepth.gain.setValueAtTime(0.0032, start);
+  droneLfoDepth.gain.setValueAtTime(0.0022, start);
 
   droneLfo.connect(droneLfoDepth);
   droneLfoDepth.connect(droneGain.gain);
@@ -652,11 +797,46 @@ function ensureAmbienceRunning() {
 
   windSource.start(start);
   windLfo.start(start);
+  streamSource.start(start);
+  streamLfo.start(start);
+  babbleSource.start(start, 0.7);
+  babbleLfo.start(start);
+  babbleAmpLfo.start(start);
   droneRoot.start(start);
   droneFifth.start(start);
   droneLfo.start(start);
 
-  ambienceNodes = { bus, windSource, windLfo, droneRoot, droneFifth, droneLfo };
+  const nodes = {
+    bus,
+    windSource,
+    windLfo,
+    streamSource,
+    streamLfo,
+    babbleSource,
+    babbleLfo,
+    babbleAmpLfo,
+    droneRoot,
+    droneFifth,
+    droneLfo,
+    birdTimer: null,
+  };
+  ambienceNodes = nodes;
+
+  // 4. Recurring gentle calls from iconic Chinese birds every 3.0–6.5s
+  if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+    const scheduleNextBird = (initial = false) => {
+      if (ambienceNodes !== nodes) return;
+      const delayMs = initial
+        ? 1400 + Math.random() * 1400
+        : 3000 + Math.random() * 3500;
+      nodes.birdTimer = window.setTimeout(() => {
+        if (ambienceNodes !== nodes || muted || !ambienceWanted) return;
+        triggerChineseBirdCall(ctx, bus);
+        scheduleNextBird(false);
+      }, delayMs);
+    };
+    scheduleNextBird(true);
+  }
 }
 
 export function startAmbience(dynastyId = 'han') {
@@ -668,6 +848,11 @@ export function startAmbience(dynastyId = 'han') {
 
 export function stopAmbience() {
   ambienceWanted = false;
+  if (sceneMoodTimer !== null) {
+    window.clearInterval(sceneMoodTimer);
+    sceneMoodTimer = null;
+  }
+  activeSceneMoodKey = 'calm';
   teardownAmbienceNodes(false);
 }
 
@@ -1211,5 +1396,105 @@ export function playMissionComplete() {
       note.duration,
       { vibrato: note.offset >= 0.2 }
     );
+  }
+}
+
+// Solemn Imperial Dragon Seal chime (bronze bell harmonic + ascending pentatonic flourish)
+export function playDragonSeal() {
+  const ctx = ensureAudioGraph();
+  if (!ctx || !masterBus) {
+    return;
+  }
+
+  const start = ctx.currentTime + 0.01;
+  const bellFreqs = [293.66, 440.0, 587.33, 880.0];
+  bellFreqs.forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    osc.type = i === 0 ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(freq, start + i * 0.055);
+    const gain = ctx.createGain();
+    const peak = 0.068 / (1 + i * 0.35);
+    gain.gain.setValueAtTime(0.0001, start + i * 0.055);
+    gain.gain.linearRampToValueAtTime(peak, start + i * 0.055 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + i * 0.055 + 1.55);
+    osc.connect(gain);
+    gain.connect(masterBus);
+    osc.start(start + i * 0.055);
+    osc.stop(start + i * 0.055 + 1.6);
+  });
+}
+
+// Reactive subtle scene soundscape cues (war distant drum, rain wash, omen bell)
+let sceneMoodTimer = null;
+let activeSceneMoodKey = 'calm';
+
+export function setSceneMood(effects = null) {
+  let nextKey = 'calm';
+  if (effects && typeof effects === 'object') {
+    if (effects.war || effects.coup) nextKey = 'war';
+    else if (effects.flood || effects.storm) nextKey = 'rain';
+    else if (effects.omen || effects.comet) nextKey = 'omen';
+  }
+  if (nextKey === activeSceneMoodKey) return;
+  activeSceneMoodKey = nextKey;
+
+  if (sceneMoodTimer !== null) {
+    window.clearInterval(sceneMoodTimer);
+    sceneMoodTimer = null;
+  }
+  if (nextKey === 'calm' || readInitialMuteState()) return;
+
+  const pulseMood = () => {
+    if (readInitialMuteState() || !ambienceWanted) return;
+    const ctx = ensureAudioGraph();
+    if (!ctx || !masterBus) return;
+    const now = ctx.currentTime;
+
+    if (activeSceneMoodKey === 'war') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(86, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.38);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.048, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      osc.connect(gain);
+      gain.connect(masterBus);
+      osc.start(now);
+      osc.stop(now + 0.48);
+    } else if (activeSceneMoodKey === 'rain' && noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(920, now);
+      filter.Q.value = 0.65;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.018, now + 0.5);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterBus);
+      src.start(now, 0, 2.9);
+    } else if (activeSceneMoodKey === 'omen') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.018, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      osc.connect(gain);
+      gain.connect(masterBus);
+      osc.start(now);
+      osc.stop(now + 2.45);
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    const interval = nextKey === 'war' ? 2900 : nextKey === 'rain' ? 2600 : 4800;
+    sceneMoodTimer = window.setInterval(pulseMood, interval);
   }
 }

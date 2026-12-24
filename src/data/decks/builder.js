@@ -12,7 +12,7 @@ const STAGE_KEYS = [
   { prop: 'epilogue', suffix: '4', isFollowUp: true },
 ];
 
-function normalizeChoice(rawChoice, defaultQueueId) {
+function normalizeChoice(rawChoice, defaultQueueId, defaultDelay = 1) {
   if (Array.isArray(rawChoice)) {
     const [label, effects, extra] = rawChoice;
     const choice = {
@@ -25,7 +25,7 @@ function normalizeChoice(rawChoice, defaultQueueId) {
       if (extra.queueCard) choice.queueCard = extra.queueCard;
     }
     if (!choice.queueCard && defaultQueueId) {
-      choice.queueCard = { id: defaultQueueId, delay: 1 };
+      choice.queueCard = { id: defaultQueueId, delay: defaultDelay };
     }
     return choice;
   }
@@ -39,7 +39,7 @@ function normalizeChoice(rawChoice, defaultQueueId) {
   if (rawChoice.queueCard) {
     choice.queueCard = rawChoice.queueCard;
   } else if (defaultQueueId) {
-    choice.queueCard = { id: defaultQueueId, delay: 1 };
+    choice.queueCard = { id: defaultQueueId, delay: defaultDelay };
   }
   return choice;
 }
@@ -64,15 +64,19 @@ export function buildDynastyEvent(dynastyId, eventDef) {
 
     let defaultLeftQueue = null;
     let defaultRightQueue = null;
+    let defaultDelay = 1;
     if (spec.prop === 'intro') {
       defaultLeftQueue = ids.branchLeft || ids.climax || null;
       defaultRightQueue = ids.branchRight || ids.climax || null;
+      defaultDelay = 1;
     } else if (spec.prop === 'branchLeft' || spec.prop === 'branchRight') {
       defaultLeftQueue = ids.climax || ids.epilogue || null;
       defaultRightQueue = ids.climax || ids.epilogue || null;
+      defaultDelay = 2;
     } else if (spec.prop === 'climax') {
       defaultLeftQueue = ids.epilogue || null;
       defaultRightQueue = ids.epilogue || null;
+      defaultDelay = 2;
     }
 
     const card = {
@@ -82,8 +86,8 @@ export function buildDynastyEvent(dynastyId, eventDef) {
       eventTitle: eventDef.title,
       characterId: stage.characterId || stage.char,
       prompt: stage.prompt,
-      left: normalizeChoice(stage.left || stage.l, defaultLeftQueue),
-      right: normalizeChoice(stage.right || stage.r, defaultRightQueue),
+      left: normalizeChoice(stage.left || stage.l, defaultLeftQueue, defaultDelay),
+      right: normalizeChoice(stage.right || stage.r, defaultRightQueue, defaultDelay),
     };
 
     if (spec.isFollowUp) {

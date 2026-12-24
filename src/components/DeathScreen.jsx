@@ -48,10 +48,19 @@ export function DeathScreen({
 
         <p className="edict-description">{deathCause.description}</p>
 
+        {deathCause.chronicleSummary && (
+          <p className="edict-chronicle-quote">{deathCause.chronicleSummary}</p>
+        )}
+
         <div className="edict-ledger">
           <div className="edict-ledger-item">
             <span className="edict-ledger-label">Soberano</span>
-            <strong className="edict-ledger-value">{emperor.name}</strong>
+            <strong className="edict-ledger-value">
+              {emperor.name}
+              {deathCause.epithet && (
+                <em className="edict-epithet">, {deathCause.epithet}</em>
+              )}
+            </strong>
           </div>
           <div className="edict-ledger-item">
             <span className="edict-ledger-label">Duração</span>

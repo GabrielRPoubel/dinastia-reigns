@@ -704,6 +704,7 @@ export function CapitalMap({
   flags = [],
   activeCrises = [],
   currentCard = null,
+  season = 'primavera',
   compact = false,
 }) {
   const uid = useId().replace(/:/g, '');
@@ -724,6 +725,18 @@ export function CapitalMap({
   );
 
   const { palette, waterways, walls, avenues, eventAnchors } = bp;
+  const seasonalPalette = useMemo(() => {
+    if (season === 'outono') {
+      return { ...palette, tree: '#b57b36', treeDark: '#7d4d20' };
+    }
+    if (season === 'inverno') {
+      return { ...palette, tree: '#cfd6dc', treeDark: '#8b96a3' };
+    }
+    if (season === 'primavera') {
+      return { ...palette, tree: '#7f9960', treeDark: '#526b3f' };
+    }
+    return palette;
+  }, [palette, season]);
   const { effects, landmarks, ribbon, diplomacyType, severity } = scene;
   const tier = stage.tier;
 
@@ -1503,8 +1516,16 @@ export function CapitalMap({
             {(bp.trees || [])
               .filter((tr) => (tr.minTier ?? 0) <= tier)
               .map((tr, idx) =>
-                renderTree(tr, palette, effects.famine, `tr-${idx}`)
+                renderTree(tr, seasonalPalette, effects.famine, `tr-${idx}`)
               )}
+
+            {/* Subtle Seasonal Atmospheric Wash */}
+            {season === 'inverno' && (
+              <rect x="0" y="0" width="360" height="360" fill="#eef4fb" opacity="0.18" pointerEvents="none" />
+            )}
+            {season === 'outono' && (
+              <rect x="0" y="0" width="360" height="360" fill="#c98838" opacity="0.06" pointerEvents="none" />
+            )}
 
             {/* 12. Poverty Muted Desaturation Wash */}
             {effects.poverty && !hasDisaster && (

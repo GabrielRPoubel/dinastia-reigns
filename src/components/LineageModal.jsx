@@ -6,6 +6,7 @@ import {
   PILLARS,
 } from '../data/emperors.js';
 import { getDynastyEventCount } from '../data/decks/index.js';
+import { DIPLOMACY_NATIONS, getDiplomacyStatus } from '../engine/storyDirector.js';
 import { PillarIcon } from './Icons.jsx';
 
 function toRomanSimple(num) {
@@ -40,6 +41,7 @@ export function LineageModal({
   currentDynasty = DYNASTIES[0],
   dynastyYear = 1,
   seenEventIds = [],
+  diplomacyLog = {},
 }) {
   const galleryRef = useRef(null);
 
@@ -244,7 +246,12 @@ export function LineageModal({
                       </span>
                     </div>
 
-                    <strong className="emperor-tablet-name">{entry.name}</strong>
+                    <strong className="emperor-tablet-name">
+                      {entry.name}
+                      {entry.epithet && (
+                        <em className="emperor-tablet-epithet">, {entry.epithet}</em>
+                      )}
+                    </strong>
 
                     <p className="emperor-tablet-meta">
                       Dinastia {entry.dynasty} · Era “{entry.eraName}”
@@ -254,6 +261,10 @@ export function LineageModal({
                       {causeTitle}
                       {pillar ? ` · ${pillar.label}` : ''}
                     </p>
+
+                    {entry.chronicleSummary && (
+                      <p className="emperor-tablet-chronicle">{entry.chronicleSummary}</p>
+                    )}
                   </article>
                 );
               })}
@@ -344,6 +355,43 @@ export function LineageModal({
                         <span>
                           {pillarMeta?.label} · {extremeHint}
                         </span>
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* SECTION 4 — Relações Diplomáticas (邦交) */}
+          <section className="diplomacy-section" aria-label="Relações Diplomáticas">
+            <div className="handscroll-section-head">
+              <span className="handscroll-section-kicker">
+                Relações Diplomáticas
+              </span>
+              <span className="codex-counter">
+                {Object.keys(diplomacyLog || {}).filter((k) => (diplomacyLog[k]?.encounters ?? 0) > 0).length} de {DIPLOMACY_NATIONS.length} conhecidas
+              </span>
+            </div>
+
+            <div className="diplomacy-grid">
+              {DIPLOMACY_NATIONS.map((nation) => {
+                const entry = diplomacyLog?.[nation.id];
+                const status = getDiplomacyStatus(entry);
+                const known = status.code !== 'unknown';
+                return (
+                  <article
+                    key={nation.id}
+                    className={`diplomacy-card diplomacy-card--${status.code}`}
+                  >
+                    <span className="diplomacy-chop" aria-hidden="true">
+                      {known ? nation.hanzi : '?'}
+                    </span>
+                    <div className="diplomacy-meta">
+                      <strong className="diplomacy-name">{nation.label}</strong>
+                      <span className="diplomacy-status">
+                        {status.label}
+                        {known ? ` · ${entry.encounters}` : ''}
                       </span>
                     </div>
                   </article>

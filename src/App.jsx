@@ -8,12 +8,14 @@ import {
   getDynastyByIndex,
 } from './data/emperors.js';
 import { getMissionById, refillActiveMissions } from './data/missions.js';
+import { detectCapitalScene } from './data/capitalEvents.js';
 import {
   applyChoice,
   createNewReign,
   evaluateMissions,
   getActiveCrises,
   getImpactIndicators,
+  invokeDragonSeal,
   loadPersistence,
   normalizeUnlockedDynasties,
   rehydrateReign,
@@ -21,16 +23,25 @@ import {
   serializeReign,
 } from './engine/gameEngine.js';
 import {
+  getAdvisorMood,
+  getCardEchoHint,
+  getDynastyAct,
+  getSeasonForTurn,
+  updateDiplomacyLog,
+} from './engine/storyDirector.js';
+import {
   isMuted,
   playCardCommit,
   playChronicleOpen,
   playCoronation,
   playDangerDrum,
   playDeathGong,
+  playDragonSeal,
   playDynastyChange,
   playMissionComplete,
   playPaperHover,
   setAmbienceDynasty,
+  setSceneMood,
   startAmbience,
   stopAmbience,
   toggleMute,
@@ -142,6 +153,7 @@ export function App() {
         completedMissionIds,
         seenEventIds,
         unlockedDynastyIds: mergedUnlockedDynastyIds,
+        diplomacyLog: loaded.diplomacyLog && typeof loaded.diplomacyLog === 'object' ? loaded.diplomacyLog : {},
       },
       initialGameState,
     };
@@ -422,6 +434,15 @@ export function App() {
       const prevCrises = getActiveCrises(prev.stats);
       const prevDynastyId =
         prev.dynasty?.id ?? getDynastyByIndex(prev.dynastyIndex ?? 0).id;
+      const chosenChoice = direction === 'left' ? prev.currentCard.left : prev.currentCard.right;
+      const prevScene = detectCapitalScene({
+        dynastyId: prevDynastyId,
+        dynastyYear: prev.dynastyYear ?? 1,
+        stats: prev.stats,
+        flags: prev.flags,
+        activeCrises: prevCrises,
+        currentCard: prev.currentCard,
+      });
 
       setPreviewDirection(null);
       setPulseKey((k) => k + 1);
@@ -443,6 +464,12 @@ export function App() {
         chosenEventId && !prevSeenEvents.includes(chosenEventId)
           ? [...prevSeenEvents, chosenEventId]
           : prevSeenEvents;
+      const nextDiplomacyLog = updateDiplomacyLog(
+        current.diplomacyLog,
+        prev.currentCard,
+        chosenChoice,
+        prevScene.diplomacyOrigin
+      );
 
       const nextDynastyIndex =
         Number.isInteger(next.dynastyIndex) ? next.dynastyIndex : current.dynastyIndex;
@@ -476,6 +503,8 @@ export function App() {
           dynastyYear: nextDynastyYear,
           deathKey: next.deathCause.key,
           deathTitle: next.deathCause.title,
+          epithet: next.deathCause.epithet || '',
+          chronicleSummary: next.deathCause.chronicleSummary || '',
         };
         const nextUnlockedDynastyIds = normalizeUnlockedDynasties(
           current.unlockedDynastyIds,
@@ -491,6 +520,7 @@ export function App() {
           completedMissionIds: missionResult.completedMissionIds,
           seenEventIds: nextSeenEventIds,
           unlockedDynastyIds: nextUnlockedDynastyIds,
+          diplomacyLog: nextDiplomacyLog,
         };
         persistenceRef.current = updatedPersistence;
         savePersistence(updatedPersistence);
@@ -523,6 +553,7 @@ export function App() {
         completedMissionIds: missionResult.completedMissionIds,
         seenEventIds: nextSeenEventIds,
         unlockedDynastyIds: nextUnlockedDynastyIds,
+        diplomacyLog: nextDiplomacyLog,
       };
       persistenceRef.current = updatedPersistence;
       savePersistence(updatedPersistence);
@@ -613,6 +644,60 @@ export function App() {
   }, []);
 
   const dynastyYear = gameState.dynastyYear ?? persistence.dynastyYear ?? 1;
+  const currentSeason = useMemo(
+    () => getSeasonForTurn(gameState.turn ?? 0, gameState.year ?? 1),
+    [gameState.turn, gameState.year]
+  );
+  const currentAct = useMemo(() => getDynastyAct(dynastyYear), [dynastyYear]);
+  const currentEchoHint = useMemo(
+    () => (screen === 'playing' ? getCardEchoHint(gameState.currentCard, gameState) : null),
+    [screen, gameState]
+  );
+  const currentAdvisorMood = useMemo(() => {
+    const charId = gameState.currentCard?.characterId;
+    if (!charId) return 'neutro';
+    return getAdvisorMood(gameState.courtLoyalty?.[charId] ?? 0);
+  }, [gameState.currentCard?.characterId, gameState.courtLoyalty]);
+
+  // Reactive scene soundscape (distant war drum, gentle rain wash, omen bell)
+  useEffect(() => {
+    if (screen !== 'playing' || !gameState.currentCard) {
+      setSceneMood(null);
+      return undefined;
+    }
+    const scene = detectCapitalScene({
+      dynastyId: activeDynasty.id,
+      dynastyYear,
+      stats: gameState.stats,
+      flags: gameState.flags,
+      activeCrises,
+      currentCard: gameState.currentCard,
+    });
+    setSceneMood(scene.effects);
+    return undefined;
+  }, [screen, activeDynasty.id, dynastyYear, gameState.stats, gameState.flags, activeCrises, gameState.currentCard]);
+
+  const handleInvokeDragonSeal = useCallback(() => {
+    const prev = gameStateRef.current;
+    if (!prev || prev.status !== 'playing' || prev.dragonSealUsed) return;
+    const next = invokeDragonSeal(prev);
+    if (next === prev) return;
+
+    playDragonSeal();
+    setPreviewDirection(null);
+    setPulseKey((k) => k + 1);
+    gameStateRef.current = next;
+    setGameState(next);
+
+    const current = persistenceRef.current;
+    const updatedPersistence = {
+      ...current,
+      activeReign: serializeReign(next),
+    };
+    persistenceRef.current = updatedPersistence;
+    savePersistence(updatedPersistence);
+    setPersistence(updatedPersistence);
+  }, []);
   const dynastyProgressPct = Math.min(
     100,
     Math.max(1, (dynastyYear / DYNASTY_DURATION) * 100)
@@ -650,6 +735,7 @@ export function App() {
         stats={gameState.stats}
         screen={screen}
         dynastyId={activeDynasty.id}
+        season={currentSeason.id}
       />
 
       {/* Full-interface thematic Chinese crisis border & omens */}
@@ -770,6 +856,13 @@ export function App() {
                     style={{ width: `${dynastyProgressPct}%` }}
                   />
                 </div>
+                <div className="sovereign-season-row" aria-label={`${currentSeason.label} · ${currentAct.fullLabel}`}>
+                  <span className={`season-pill season-pill--${currentSeason.tone}`}>
+                    <span className="season-hanzi" aria-hidden="true">{currentSeason.hanzi}</span>
+                    {currentSeason.label}
+                  </span>
+                  <span className="act-label">{currentAct.fullLabel}</span>
+                </div>
               </div>
             </div>
 
@@ -795,14 +888,15 @@ export function App() {
             )}
 
             {screen === 'playing' && (
-              <CapitalMap
-                dynastyId={activeDynasty.id}
-                dynastyYear={dynastyYear}
-                stats={gameState.stats}
-                flags={gameState.flags}
-                activeCrises={activeCrises}
-                currentCard={gameState.currentCard}
-              />
+                <CapitalMap
+                  dynastyId={activeDynasty.id}
+                  dynastyYear={dynastyYear}
+                  stats={gameState.stats}
+                  flags={gameState.flags}
+                  activeCrises={activeCrises}
+                  currentCard={gameState.currentCard}
+                  season={currentSeason.id}
+                />
             )}
 
             <div className="flank-footer-actions">
@@ -866,6 +960,14 @@ export function App() {
                   key={`${activeDynasty.id}-${gameState.currentCard.id}`}
                   card={gameState.currentCard}
                   dynastyId={activeDynasty.id}
+                  echoHint={currentEchoHint}
+                  advisorMood={currentAdvisorMood}
+                  dragonSealUsed={Boolean(gameState.dragonSealUsed)}
+                  onInvokeDragonSeal={
+                    gameState.currentCard.id !== 'transicao_dinastica'
+                      ? handleInvokeDragonSeal
+                      : null
+                  }
                   onChoose={handleChoose}
                   onPreviewChange={handlePreviewChange}
                   onHoverSound={playPaperHover}
@@ -1058,6 +1160,13 @@ export function App() {
                       style={{ width: `${dynastyProgressPct}%` }}
                     />
                   </div>
+                  <div className="sovereign-season-row" aria-label={`${currentSeason.label} · ${currentAct.fullLabel}`}>
+                    <span className={`season-pill season-pill--${currentSeason.tone}`}>
+                      <span className="season-hanzi" aria-hidden="true">{currentSeason.hanzi}</span>
+                      {currentSeason.label}
+                    </span>
+                    <span className="act-label">{currentAct.fullLabel}</span>
+                  </div>
                 </div>
 
                 {activeCrises.length > 0 && (
@@ -1111,6 +1220,7 @@ export function App() {
                   flags={gameState.flags}
                   activeCrises={activeCrises}
                   currentCard={gameState.currentCard}
+                  season={currentSeason.id}
                   compact
                 />
 
@@ -1146,6 +1256,7 @@ export function App() {
         currentDynasty={activeDynasty}
         dynastyYear={dynastyYear}
         seenEventIds={persistence.seenEventIds}
+        diplomacyLog={persistence.diplomacyLog}
       />
     </div>
   );

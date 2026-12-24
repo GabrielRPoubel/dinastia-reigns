@@ -2,6 +2,19 @@ import { CARDS } from '../data/cards.js';
 import { DYNASTY_TRANSITION_CARD } from '../data/dynastyCards.js';
 import { getMissionById, refillActiveMissions } from '../data/missions.js';
 import {
+  buildChronicleSummary,
+  buildSuccessionLegacyCard,
+  computeEmperorEpithet,
+  computeStoryWeightMultiplier,
+  extractNarrativeTags,
+  getSeasonForTurn,
+  INITIAL_COURT_LOYALTY,
+  mergeNarrativeTags,
+  normalizeCourtLoyalty,
+  recordReignHighlight,
+  updateCourtLoyalty,
+} from './storyDirector.js';
+import {
   CRISIS_BADGES,
   DEATH_SCENARIOS,
   DYNASTIES,
@@ -201,10 +214,11 @@ function isCardAllowedForDynasty(card, dynastyId) {
   return card.dynasties.includes(dynastyId);
 }
 
-function weightedRandomPick(candidates, stats, dynastyId, rng = Math.random) {
+function weightedRandomPick(candidates, stats, dynastyId, state = null, rng = Math.random) {
   const anyExtreme = PILLAR_LIST.some(
     (p) => stats[p] <= CRISIS_LOW_THRESHOLD || stats[p] >= CRISIS_HIGH_THRESHOLD
   );
+  const season = state ? getSeasonForTurn(state.turn, state.year) : null;
 
   const weighted = candidates.map((card) => {
     let weight = card.weight ?? 1;
@@ -216,6 +230,9 @@ function weightedRandomPick(candidates, stats, dynastyId, rng = Math.random) {
     }
     if (anyExtreme && card.id.startsWith('crise_')) {
       weight *= 1.8;
+    }
+    if (state) {
+      weight *= computeStoryWeightMultiplier(card, state, season);
     }
     return { card, weight };
   });
@@ -275,16 +292,19 @@ export function drawNextCard(state, rng = Math.random) {
             (card) => !card.isFollowUpOnly && isCardAllowedForDynasty(card, activeDynastyId)
           );
 
-  // When a multi-stage event is already queued, prefer standalone court cards in the gap
+  // When a multi-stage event is already queued, interleave a DIFFERENT event arc or standalone card
   let pool = poolBase;
   if (updatedQueue.length > 0) {
-    const standalone = poolBase.filter((card) => !card.eventId && !card.left?.queueCard && !card.right?.queueCard);
-    if (standalone.length > 0) {
-      pool = standalone;
+    const queuedEventIds = new Set(
+      updatedQueue.map((entry) => CARD_BY_ID.get(entry.id)?.eventId).filter(Boolean)
+    );
+    const otherArcs = poolBase.filter((card) => !card.eventId || !queuedEventIds.has(card.eventId));
+    if (otherArcs.length > 0) {
+      pool = otherArcs;
     }
   }
 
-  const selected = weightedRandomPick(pool, state.stats, activeDynastyId, rng);
+  const selected = weightedRandomPick(pool, state.stats, activeDynastyId, state, rng);
 
   return {
     card: selected,
@@ -341,19 +361,23 @@ export function createNewReign(lineageHistory = [], options = {}, rng = Math.ran
     hadCriticalCrisis: false,
     interregnumYears: 0,
     completedEmperor: null,
+    courtLoyalty: { ...INITIAL_COURT_LOYALTY },
+    narrativeTags: [],
+    reignHighlights: [],
+    dragonSealUsed: false,
+    diplomacyCount: 0,
+    statsProfile: { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
   };
 
-  // Predecessor memory opening card when applicable (not first reign, not dynasty change)
-  const memoryCardId =
-    !dynastyChanged && previousEmperor?.deathKey
-      ? `mem_${previousEmperor.deathKey}`
-      : null;
-
-  if (memoryCardId && CARD_BY_ID.has(memoryCardId) && !safeOptions.skipMemoryCard) {
-    return {
-      ...initialState,
-      currentCard: CARD_BY_ID.get(memoryCardId),
-    };
+  // Predecessor legacy opening card when applicable (not first reign, not dynasty change)
+  if (!dynastyChanged && previousEmperor?.deathKey && !safeOptions.skipMemoryCard) {
+    const legacyCard = buildSuccessionLegacyCard(previousEmperor, dynasty);
+    if (legacyCard) {
+      return {
+        ...initialState,
+        currentCard: legacyCard,
+      };
+    }
   }
 
   const { card, queuedCards } = drawNextCard(initialState, resolvedRng);
@@ -385,6 +409,23 @@ export function applyChoice(state, direction, rng = Math.random) {
     const nextReignNumber = (state.emperor?.reignNumber ?? 1) + 1;
     const founder = generateEmperor(nextReignNumber, nextDynastyIndex, state.emperor);
 
+    const transDeathCause = { key: 'transicao_dinastica', pillar: 'ceu', extreme: 'high' };
+    const transEpithet = computeEmperorEpithet({
+      years: state.year,
+      flags: state.flags,
+      statsProfile: state.statsProfile,
+      diplomacyCount: state.diplomacyCount ?? 0,
+      hadCriticalCrisis: Boolean(state.hadCriticalCrisis),
+      deathCause: transDeathCause,
+    });
+    const transChronicle = buildChronicleSummary({
+      emperor: state.emperor,
+      years: state.year,
+      epithet: transEpithet,
+      highlights: state.reignHighlights,
+      flags: state.flags,
+    });
+
     const completedEmperor = {
       reignNumber: state.emperor?.reignNumber ?? 1,
       name: state.emperor?.name ?? 'Imperador',
@@ -395,6 +436,8 @@ export function applyChoice(state, direction, rng = Math.random) {
       dynastyYear: DYNASTY_DURATION,
       deathKey: 'transicao_dinastica',
       deathTitle: 'Fim do Ciclo de 400 Anos',
+      epithet: transEpithet,
+      chronicleSummary: transChronicle,
     };
 
     const constructiveFlags = (Array.isArray(state.flags) ? state.flags : []).filter(
@@ -427,6 +470,12 @@ export function applyChoice(state, direction, rng = Math.random) {
       hadCriticalCrisis: false,
       interregnumYears: 0,
       completedEmperor,
+      courtLoyalty: { ...INITIAL_COURT_LOYALTY },
+      narrativeTags: [],
+      reignHighlights: [],
+      dragonSealUsed: false,
+      diplomacyCount: 0,
+      statsProfile: { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
     };
 
     const { card: openingCard, queuedCards: openingQueue } = drawNextCard(
@@ -476,9 +525,51 @@ export function applyChoice(state, direction, rng = Math.random) {
   const hadCriticalCrisis =
     Boolean(state.hadCriticalCrisis) || getActiveCrises(nextStats).length > 0;
 
+  const nextCourtLoyalty = updateCourtLoyalty(
+    state.courtLoyalty,
+    state.currentCard.characterId,
+    effectiveEffects
+  );
+  const nextNarrativeTags = mergeNarrativeTags(
+    state.narrativeTags,
+    extractNarrativeTags(state.currentCard, choice)
+  );
+  const isDiplomacyChoice = /jap[aã]o|coreia|mong[oó]is|r[uú]ssia|tibete|vietn|portugu|holand|ingl[eê]s|embaixad|emiss[aá]ri|goryeo|silla|gojoseon|dai viet|đại việt|annam|jiaozhi|macau|formosa|cant[aã]o|amur/i.test(
+    `${state.currentCard.eventTitle || ''} ${state.currentCard.prompt || ''}`
+  );
+  const nextDiplomacyCount = (state.diplomacyCount ?? 0) + (isDiplomacyChoice ? 1 : 0);
+  const nextHighlights = recordReignHighlight(
+    state.reignHighlights,
+    state.currentCard,
+    choice
+  );
+  const prevProfile = state.statsProfile || { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 };
+  const nextStatsProfile = {
+    ceu: (prevProfile.ceu ?? 0) + Math.max(0, lastDelta.ceu ?? 0),
+    povo: (prevProfile.povo ?? 0) + Math.max(0, lastDelta.povo ?? 0),
+    exercito: (prevProfile.exercito ?? 0) + Math.max(0, lastDelta.exercito ?? 0),
+    tesouro: (prevProfile.tesouro ?? 0) + Math.max(0, lastDelta.tesouro ?? 0),
+    choices: (prevProfile.choices ?? 0) + 1,
+  };
+
   const deathCause = checkDeath(nextStats, rng);
   if (deathCause) {
     const interregnumYears = INTERREGNUM_MIN + Math.floor(rng() * INTERREGNUM_SPAN);
+    const epithet = computeEmperorEpithet({
+      years: state.year,
+      flags: nextFlags,
+      statsProfile: nextStatsProfile,
+      diplomacyCount: nextDiplomacyCount,
+      hadCriticalCrisis,
+      deathCause,
+    });
+    const chronicleSummary = buildChronicleSummary({
+      emperor: state.emperor,
+      years: state.year,
+      epithet,
+      highlights: nextHighlights,
+      flags: nextFlags,
+    });
     return {
       ...state,
       stats: nextStats,
@@ -494,11 +585,16 @@ export function applyChoice(state, direction, rng = Math.random) {
       dynastyChanged: false,
       currentCard: null,
       status: 'dead',
-      deathCause,
+      deathCause: { ...deathCause, epithet, chronicleSummary },
       lastDelta,
       hadCriticalCrisis,
       interregnumYears,
       completedEmperor: null,
+      courtLoyalty: nextCourtLoyalty,
+      narrativeTags: nextNarrativeTags,
+      reignHighlights: nextHighlights,
+      diplomacyCount: nextDiplomacyCount,
+      statsProfile: nextStatsProfile,
     };
   }
 
@@ -529,6 +625,11 @@ export function applyChoice(state, direction, rng = Math.random) {
       hadCriticalCrisis,
       interregnumYears: 0,
       completedEmperor: null,
+      courtLoyalty: nextCourtLoyalty,
+      narrativeTags: nextNarrativeTags,
+      reignHighlights: nextHighlights,
+      diplomacyCount: nextDiplomacyCount,
+      statsProfile: nextStatsProfile,
     };
   }
 
@@ -552,12 +653,83 @@ export function applyChoice(state, direction, rng = Math.random) {
     hadCriticalCrisis,
     interregnumYears: 0,
     completedEmperor: null,
+    courtLoyalty: nextCourtLoyalty,
+    narrativeTags: nextNarrativeTags,
+    reignHighlights: nextHighlights,
+    diplomacyCount: nextDiplomacyCount,
+    statsProfile: nextStatsProfile,
   };
 
   const { card: nextCard, queuedCards: finalQueue } = drawNextCard(intermediateState, rng);
 
   return {
     ...intermediateState,
+    currentCard: nextCard,
+    queuedCards: finalQueue,
+  };
+}
+
+// One-time Imperial Dragon Seal power per reign: calm the most extreme pillar & defer the current card
+export function invokeDragonSeal(state, rng = Math.random) {
+  if (
+    !state ||
+    state.status !== 'playing' ||
+    state.dragonSealUsed ||
+    !state.currentCard ||
+    state.currentCard.id === DYNASTY_TRANSITION_CARD.id
+  ) {
+    return state;
+  }
+
+  let worstPillar = 'ceu';
+  let maxDist = -1;
+  for (const pillar of PILLAR_LIST) {
+    const val = state.stats?.[pillar] ?? 50;
+    const dist = Math.abs(val - 50);
+    if (dist > maxDist) {
+      maxDist = dist;
+      worstPillar = pillar;
+    }
+  }
+
+  const currentVal = state.stats?.[worstPillar] ?? 50;
+  const calmDelta = currentVal < 50 ? Math.min(10, 50 - currentVal) : currentVal > 50 ? -Math.min(10, currentVal - 50) : 0;
+  const nextStats = {
+    ...state.stats,
+    [worstPillar]: clampStat(currentVal + calmDelta),
+  };
+  const lastDelta = {
+    ceu: 0,
+    povo: 0,
+    exercito: 0,
+    tesouro: 0,
+    [worstPillar]: calmDelta,
+  };
+
+  // Defer current card slightly only if it belongs to deck
+  const nextQueued = [...(Array.isArray(state.queuedCards) ? state.queuedCards : [])];
+  if (CARD_BY_ID.has(state.currentCard.id) && !state.currentCard.isLegacyCard) {
+    nextQueued.push({ id: state.currentCard.id, delay: 3 });
+  }
+  const nextRecent = [...(Array.isArray(state.recentCardIds) ? state.recentCardIds : []), state.currentCard.id].slice(-RECENT_WINDOW);
+
+  const intermediate = {
+    ...state,
+    stats: nextStats,
+    lastDelta,
+    recentCardIds: nextRecent,
+    queuedCards: nextQueued,
+    dragonSealUsed: true,
+    reignHighlights: recordReignHighlight(
+      state.reignHighlights,
+      { eventTitle: 'Selo do Dragão invocado', id: 'dragon_seal' },
+      { addFlags: ['_seal'] }
+    ),
+  };
+
+  const { card: nextCard, queuedCards: finalQueue } = drawNextCard(intermediate, rng);
+  return {
+    ...intermediate,
     currentCard: nextCard,
     queuedCards: finalQueue,
   };
@@ -632,6 +804,12 @@ export function serializeReign(gameState) {
     currentCardId: gameState.currentCard.id,
     hadCriticalCrisis: Boolean(gameState.hadCriticalCrisis),
     lastDelta: gameState.lastDelta ?? null,
+    courtLoyalty: normalizeCourtLoyalty(gameState.courtLoyalty),
+    narrativeTags: Array.isArray(gameState.narrativeTags) ? gameState.narrativeTags.slice(-12) : [],
+    reignHighlights: Array.isArray(gameState.reignHighlights) ? gameState.reignHighlights.slice(0, 4) : [],
+    dragonSealUsed: Boolean(gameState.dragonSealUsed),
+    diplomacyCount: Number.isFinite(gameState.diplomacyCount) ? gameState.diplomacyCount : 0,
+    statsProfile: gameState.statsProfile || { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
   };
 }
 
@@ -704,6 +882,24 @@ export function rehydrateReign(snapshot) {
     hadCriticalCrisis: Boolean(snapshot.hadCriticalCrisis),
     interregnumYears: 0,
     completedEmperor: null,
+    courtLoyalty: normalizeCourtLoyalty(snapshot.courtLoyalty),
+    narrativeTags: Array.isArray(snapshot.narrativeTags)
+      ? snapshot.narrativeTags.filter((t) => typeof t === 'string').slice(-12)
+      : [],
+    reignHighlights: Array.isArray(snapshot.reignHighlights)
+      ? snapshot.reignHighlights.filter((h) => typeof h === 'string').slice(0, 4)
+      : [],
+    dragonSealUsed: Boolean(snapshot.dragonSealUsed),
+    diplomacyCount: Number.isFinite(snapshot.diplomacyCount) ? snapshot.diplomacyCount : 0,
+    statsProfile: snapshot.statsProfile && typeof snapshot.statsProfile === 'object'
+      ? {
+          ceu: Number.isFinite(snapshot.statsProfile.ceu) ? snapshot.statsProfile.ceu : 0,
+          povo: Number.isFinite(snapshot.statsProfile.povo) ? snapshot.statsProfile.povo : 0,
+          exercito: Number.isFinite(snapshot.statsProfile.exercito) ? snapshot.statsProfile.exercito : 0,
+          tesouro: Number.isFinite(snapshot.statsProfile.tesouro) ? snapshot.statsProfile.tesouro : 0,
+          choices: Number.isFinite(snapshot.statsProfile.choices) ? snapshot.statsProfile.choices : 0,
+        }
+      : { ceu: 0, povo: 0, exercito: 0, tesouro: 0, choices: 0 },
   };
 }
 
@@ -744,6 +940,7 @@ export function loadPersistence() {
     completedMissionIds: [],
     seenEventIds: [],
     unlockedDynastyIds: [DYNASTIES[0].id],
+    diplomacyLog: {},
   };
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
@@ -772,6 +969,7 @@ export function loadPersistence() {
         ? uniqueStrings(parsed.seenEventIds.filter((id) => typeof id === 'string'))
         : [],
       unlockedDynastyIds: normalizeUnlockedDynasties(parsed.unlockedDynastyIds, lineage),
+      diplomacyLog: parsed.diplomacyLog && typeof parsed.diplomacyLog === 'object' ? parsed.diplomacyLog : {},
     };
   } catch {
     return defaults;
@@ -796,6 +994,7 @@ export function savePersistence(data = {}) {
         ? uniqueStrings(data.seenEventIds.filter((id) => typeof id === 'string'))
         : [],
       unlockedDynastyIds: normalizeUnlockedDynasties(data.unlockedDynastyIds, lineage),
+      diplomacyLog: data.diplomacyLog && typeof data.diplomacyLog === 'object' ? data.diplomacyLog : {},
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
